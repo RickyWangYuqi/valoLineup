@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>无畏点位库 · 接口文档（网关聚合）</title>
+  <link rel="stylesheet" href="/webjars/swagger-ui/swagger-ui.css">
+  <style>
+    body { margin: 0; background: #fafafa; }
+    .vl-bar {
+      font: 13px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: #1f2430; color: #cfd6e4; padding: 8px 16px;
+    }
+    .vl-bar b { color: #fff; }
+    .vl-bar a { color: #7cc4ff; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="vl-bar">
+    <b>无畏点位库 ValoLineup</b> · 网关聚合接口文档 ·
+    右上角下拉框切换服务 ·
+    原始 OpenAPI：<a href="/v3/api-docs/swagger-config">/v3/api-docs/swagger-config</a>
+  </div>
+  <div id="swagger-ui"></div>
+
+  <script src="/webjars/swagger-ui/swagger-ui-bundle.js" charset="UTF-8"></script>
+  <script src="/webjars/swagger-ui/swagger-ui-standalone-preset.js" charset="UTF-8"></script>
+  <script>
+    window.onload = function () {
+      window.ui = SwaggerUIBundle({
+        // 由网关的 springdoc 提供：里面列了 8 个服务的 /api-docs/xxx 地址
+        configUrl: "/v3/api-docs/swagger-config",
+        dom_id: "#swagger-ui",
+        deepLinking: true,
+        presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
+        plugins: [SwaggerUIBundle.plugins.DownloadUrl],
+        layout: "StandaloneLayout"
+      });
+    };
+  </script>
+</body>
+</html>

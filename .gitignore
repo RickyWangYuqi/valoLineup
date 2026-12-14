@@ -1,0 +1,20 @@
+﻿# build outputs
+**/target/
+web/node_modules/
+web/dist/
+
+# runtime
+runtime/logs/
+runtime/pids/
+hs_err_pid*.log
+replay_pid*.log
+web/preview/
+
+# local
+*.local
+valolineup.local.properties
+.env
+.env.*
+!.env.example
+.idea/
+.DS_Store

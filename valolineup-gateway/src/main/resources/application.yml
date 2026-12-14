@@ -1,0 +1,157 @@
+server:
+  port: 8080
+
+spring:
+  config:
+    import: optional:file:../valolineup.local.properties,optional:file:./valolineup.local.properties,optional:nacos:valolineup-gateway.yml?group=DEFAULT_GROUP&refreshEnabled=true
+  application:
+    name: valolineup-gateway
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      timeout: 2s
+  cloud:
+    nacos:
+      config:
+        server-addr: 127.0.0.1:8848
+        file-extension: yml
+      discovery:
+        server-addr: 127.0.0.1:8848
+        fail-fast: false
+    gateway:
+      discovery:
+        locator:
+          enabled: false
+      routes:
+        - id: auth
+          uri: lb://valolineup-auth
+          predicates:
+            - Path=/api/v1/auth/**
+        - id: user
+          uri: lb://valolineup-user
+          predicates:
+            - Path=/api/v1/users/**,/api/v1/points/**
+        - id: catalog
+          uri: lb://valolineup-catalog
+          predicates:
+            - Path=/api/v1/catalog/**
+        - id: lineup
+          uri: lb://valolineup-lineup
+          predicates:
+            - Path=/api/v1/lineups/**
+        - id: interaction
+          uri: lb://valolineup-interaction
+          predicates:
+            - Path=/api/v1/collections/**
+        - id: content
+          uri: lb://valolineup-content
+          predicates:
+            - Path=/api/v1/submissions/**,/api/v1/files/**
+        - id: mall
+          uri: lb://valolineup-mall
+          predicates:
+            - Path=/api/v1/goods/**,/api/v1/orders/**,/api/v1/coupons/**
+        - id: admin-maps
+          uri: lb://valolineup-catalog
+          predicates:
+            - Path=/api/v1/admin/maps/**
+        - id: admin
+          uri: lb://valolineup-admin
+          predicates:
+            - Path=/api/v1/admin/**
+        # —— 各服务的 OpenAPI 文档，供 /swagger-ui 聚合使用 ——
+        - id: api-docs-auth
+          uri: lb://valolineup-auth
+          predicates:
+            - Path=/api-docs/auth
+          filters:
+            - RewritePath=/api-docs/auth, /v3/api-docs
+        - id: api-docs-user
+          uri: lb://valolineup-user
+          predicates:
+            - Path=/api-docs/user
+          filters:
+            - RewritePath=/api-docs/user, /v3/api-docs
+        - id: api-docs-catalog
+          uri: lb://valolineup-catalog
+          predicates:
+            - Path=/api-docs/catalog
+          filters:
+            - RewritePath=/api-docs/catalog, /v3/api-docs
+        - id: api-docs-lineup
+          uri: lb://valolineup-lineup
+          predicates:
+            - Path=/api-docs/lineup
+          filters:
+            - RewritePath=/api-docs/lineup, /v3/api-docs
+        - id: api-docs-interaction
+          uri: lb://valolineup-interaction
+          predicates:
+            - Path=/api-docs/interaction
+          filters:
+            - RewritePath=/api-docs/interaction, /v3/api-docs
+        - id: api-docs-content
+          uri: lb://valolineup-content
+          predicates:
+            - Path=/api-docs/content
+          filters:
+            - RewritePath=/api-docs/content, /v3/api-docs
+        - id: api-docs-mall
+          uri: lb://valolineup-mall
+          predicates:
+            - Path=/api-docs/mall
+          filters:
+            - RewritePath=/api-docs/mall, /v3/api-docs
+        - id: api-docs-admin
+          uri: lb://valolineup-admin
+          predicates:
+            - Path=/api-docs/admin
+          filters:
+            - RewritePath=/api-docs/admin, /v3/api-docs
+
+app:
+  jwt:
+    secret: ${VALO_JWT_SECRET}
+  rate-limit:
+    get-per-minute: 120
+    write-per-minute: 40
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{traceId:-}] %logger{24} - %msg%n"
+  level:
+    cn.valolineup: info
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    path: /swagger-ui.html
+    disable-swagger-default-url: true
+    urls:
+      - name: C02 认证 valolineup-auth 8081
+        url: /api-docs/auth
+      - name: C03 用户 valolineup-user 8082
+        url: /api-docs/user
+      - name: C04 字典 valolineup-catalog 8083
+        url: /api-docs/catalog
+      - name: C05 点位 valolineup-lineup 8084
+        url: /api-docs/lineup
+      - name: C06 互动 valolineup-interaction 8085
+        url: /api-docs/interaction
+      - name: C07 内容 valolineup-content 8086
+        url: /api-docs/content
+      - name: C08 商城 valolineup-mall 8087
+        url: /api-docs/mall
+      - name: C09 运营 valolineup-admin 8088
+        url: /api-docs/admin
