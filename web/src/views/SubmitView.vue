@@ -4,7 +4,6 @@ import { getMaps, getAgents, getAbilities, submitLineup } from '@/api/live'
 import { loadMessage } from '@/composables/useCatalog'
 import { MAX_IMAGES, useShotUploads } from '@/composables/useShotUploads'
 import UiButton from '@/components/ui/UiButton.vue'
-import UiEmpty from '@/components/ui/UiEmpty.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import ShotGallery from '@/components/ShotGallery.vue'
 import UiChoice from '@/components/ui/UiChoice.vue'
@@ -198,7 +197,9 @@ async function submit() {
     })
     submissionId.value = result?.submissionId
     done.value = true
+    await nextTick()
     window.scrollTo({ top: 0 })
+    heading.value?.focus({ preventScroll: true })
   } catch (err) {
     submitError.value = err.message || '提交失败，请稍后重试。'
   } finally {
@@ -217,7 +218,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="page submit">
-    <header class="head">
+    <header v-if="!done" class="head">
       <h1 class="head__title" tabindex="-1" ref="heading">投稿点位</h1>
       <router-link to="/submissions">我的投稿 <UiIcon name="arrow" /></router-link>
     </header>
@@ -505,18 +506,97 @@ onBeforeUnmount(() => {
         </footer>
       </section>
     </template>
-    <UiEmpty
-      v-else
-      class="done"
-      title="已提交审核"
-      :hint="submissionId ? '投稿编号 ' + submissionId : '可在我的投稿中查看审核状态。'"
-    >
-      <UiButton variant="primary" to="/submissions">查看我的投稿</UiButton>
-      <UiButton to="/lineups">回点位库</UiButton>
-    </UiEmpty>
+    <section v-else class="done" aria-labelledby="submitted-title">
+      <div class="done__heading">
+        <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="16" cy="16" r="14" />
+          <path d="m9 16 5 5 9-10" pathLength="1" />
+        </svg>
+        <h1 id="submitted-title" ref="heading" tabindex="-1">已提交审核</h1>
+      </div>
+      <p class="done__hint">审核结果会显示在「我的投稿」中。</p>
+      <div class="done__entry">
+        <img v-if="images[0]?.url" :src="images[0].url" alt="" @error="$event.target.hidden = true" />
+        <div>
+          <h2>{{ form.title.trim() }}</h2>
+          <p>{{ activeMap.nameCn }} · {{ sideName }} · {{ activeAgent.nameCn }} · {{ activeAbility.nameCn }}</p>
+          <p v-if="submissionId != null">投稿编号 <span class="mono">{{ submissionId }}</span></p>
+        </div>
+      </div>
+      <div class="done__actions">
+        <UiButton variant="primary" to="/submissions">查看我的投稿 <UiIcon name="arrow" /></UiButton>
+        <UiButton to="/lineups">回点位库</UiButton>
+      </div>
+    </section>
   </main>
 </template>
 <style scoped>
+.done {
+  max-width: 640px;
+  margin: clamp(24px, 8vh, 96px) auto 0;
+  color: var(--hi);
+}
+.done__heading, .done__actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.done__heading svg {
+  width: 32px;
+  color: var(--accent);
+}
+.done__heading h1 {
+  font-size: clamp(25px, 3vw, 32px);
+  outline: none;
+}
+.done__hint, .done__entry p {
+  color: var(--sub);
+  font-size: 14px;
+  line-height: 1.65;
+  margin-top: 6px;
+}
+.done__entry {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin: 24px 0;
+  padding: 22px 0;
+  border-block: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.done__entry img {
+  width: 32%;
+  aspect-ratio: 16/9;
+  object-fit: cover;
+  border-radius: var(--r-md);
+}
+.done__entry h2 {
+  font-size: 18px;
+  line-height: 1.5;
+}
+.done__entry .mono {
+  color: var(--hi);
+}
+.done__actions {
+  flex-wrap: wrap;
+}
+.done__actions .btn {
+  min-height: 44px;
+}
+@media (max-width: 520px) {
+  .done__entry {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+  .done__entry img {
+    width: 100%;
+  }
+  .done__actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .head,
 .stepper,
 .st,
@@ -1007,6 +1087,17 @@ b {
   .done {
     animation: rise 0.26s var(--ease) backwards;
   }
+  .done__heading path {
+    stroke-dasharray: 1;
+    animation: draw-check .36s .12s var(--ease) backwards;
+  }
+  @keyframes draw-check {
+    from { stroke-dashoffset: 1; }
+  }
+  .done__entry, .done__actions {
+    animation: rise .32s .08s var(--ease) backwards;
+  }
+  .done__actions { animation-delay: .14s; }
   .shot-move,
   .plan {
     transition: transform 0.3s var(--ease);

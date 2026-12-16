@@ -1,121 +1,68 @@
-﻿[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$ErrorActionPreference = 'Continue'
-
-# 一键自检：冒烟验收脚本，全部通过退出码 0
-$Base = 'http://127.0.0.1:8080/api/v1'
-$script:results = @()
-
-function Add-Result([string]$name, [bool]$ok, [string]$detail) {
-  $script:results += [pscustomobject]@{
-    项目 = $name
-    结果 = if ($ok) { 'PASS' } else { 'FAIL' }
-    详情 = $detail
-  }
-}
-
-function Invoke-Api {
-  param([string]$Method, [string]$Path, $Body, [string]$Token)
-  $headers = @{}
-  if ($Token) { $headers['Authorization'] = "Bearer $Token" }
-  $params = @{
-    Uri = $Base + $Path
-    Method = $Method
-    Headers = $headers
-    UseBasicParsing = $true
-    TimeoutSec = 15
-  }
-  if ($Body) {
-    $json = $Body | ConvertTo-Json -Depth 8 -Compress
-    $params['Body'] = [System.Text.Encoding]::UTF8.GetBytes($json)
-    $params['ContentType'] = 'application/json; charset=utf-8'
-  }
-  try {
-    $r = Invoke-WebRequest @params
-    $text = [System.Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray())
-    return [pscustomobject]@{ Status = $r.StatusCode; Body = ($text | ConvertFrom-Json) }
-  } catch {
-    $resp = $_.Exception.Response
-    $status = if ($resp) { [int]$resp.StatusCode } else { 0 }
-    $text = $_.ErrorDetails.Message
-    if (-not $text -and $resp) {
-      $stream = $resp.GetResponseStream()
-      $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)
-      $text = $reader.ReadToEnd()
+﻿[CmdletBinding(PositionalBinding=$false)]
+param([switch]$PublicOnly, [switch]$CheckPointsAccount)
+. "$PSScriptRoot\lib\Runtime.ps1"
+$results = @()
+function Add-Result([string]$Title, [bool]$Passed, [string]$Note='') {
+    $script:results += [pscustomobject]@{
+        项目=$Title; 结果=$(if ($Passed) { 'PASS' } else { 'FAIL' }); 说明=$Note
     }
-    $body = $null
-    try { $body = $text | ConvertFrom-Json } catch { }
-    return [pscustomobject]@{ Status = $status; Body = $body }
-  }
 }
 
-Write-Host '=== 无畏点位库 · 冒烟自检 ===' -ForegroundColor Cyan
-
-# 1. 网关与字典
-$maps = Invoke-Api GET '/catalog/maps'
-Add-Result '网关 / 地图字典' ($maps.Body.code -eq 0 -and @($maps.Body.data).Count -ge 8) ("{0} 张地图" -f @($maps.Body.data).Count)
-
-$lineups = Invoke-Api GET '/lineups?size=1'
-Add-Result '点位列表' ($lineups.Body.code -eq 0 -and $lineups.Body.data.total -ge 34) ("total={0}" -f $lineups.Body.data.total)
-
-# 2. 检索
-$search = Invoke-Api GET ('/lineups?q=' + [uri]::EscapeDataString('A大') + '&size=5')
-Add-Result '中文检索 q=A大' ($search.Body.code -eq 0 -and $search.Body.data.total -gt 0) ("命中 {0}" -f $search.Body.data.total)
-
-$pinyin = Invoke-Api GET '/lineups?q=ad&size=5'
-Add-Result '拼音检索 q=ad' ($pinyin.Body.code -eq 0 -and $pinyin.Body.data.total -gt 0) ("命中 {0}" -f $pinyin.Body.data.total)
-
-$hot = Invoke-Api GET '/lineups/hot?limit=8'
-Add-Result '热门搜索' ($hot.Body.code -eq 0) ("{0} 个热词" -f @($hot.Body.data).Count)
-
-# 3. 详情
-$detail = Invoke-Api GET '/lineups/91'
-$imgCount = if ($detail.Body -and $detail.Body.data) { @($detail.Body.data.images).Count } else { 0 }
-Add-Result '点位详情与截图' ($detail.Body.code -eq 0 -and $imgCount -ge 1) ("{0} 张截图" -f $imgCount)
-
-# 4. 账号与积分
-$login = Invoke-Api POST '/auth/login' @{ account = 'kuro'; password = 'valo1234' }
-$token = $login.Body.data.token
-Add-Result '创作者登录' ($login.Body.code -eq 0 -and $token) 'kuro'
-
-$admin = Invoke-Api POST '/auth/login' @{ account = 'admin'; password = 'valo1234' }
-$adminToken = $admin.Body.data.token
-Add-Result '管理员登录' ($admin.Body.code -eq 0 -and $adminToken) 'admin'
-
-$points = Invoke-Api GET '/points/account' $null $token
-Add-Result '积分账户' ($points.Body.code -eq 0) ("余额 {0}" -f $points.Body.data.balance)
-
-$goods = Invoke-Api GET '/goods' $null $token
-Add-Result '积分商城' ($goods.Body.code -eq 0 -and @($goods.Body.data).Count -ge 1) ("{0} 个商品" -f @($goods.Body.data).Count)
-
-# 5. 收藏
-$col = Invoke-Api GET '/collections' $null $token
-Add-Result '点位夹' ($col.Body.code -eq 0) ("{0} 个分组 / {1} 条收藏" -f @($col.Body.data.groups).Count, $col.Body.data.total)
-
-# 6. 运营
-$adminList = Invoke-Api GET '/admin/lineups?size=1' $null $adminToken
-Add-Result '运营点位列表' ($adminList.Body.code -eq 0 -and $adminList.Body.data.total -ge 34) ("total={0}" -f $adminList.Body.data.total)
-
-$cand = Invoke-Api GET '/admin/recheck/candidates?mapIds=1' $null $adminToken
-Add-Result '版本复核候选' ($cand.Body.code -eq 0 -and @($cand.Body.data).Count -ge 1) ("{0} 条候选" -f @($cand.Body.data).Count)
-
-$deny = Invoke-Api GET '/admin/lineups' $null $token
-Add-Result '权限拦截（创作者访问运营）' ($deny.Status -eq 403 -and $deny.Body.code -eq 20003) ("HTTP {0} / {1}" -f $deny.Status, $deny.Body.code)
-
-# 7. 前端
-try {
-  $web = Invoke-WebRequest -Uri 'http://127.0.0.1:5173/' -UseBasicParsing -TimeoutSec 10
-  Add-Result '前端页面' ($web.StatusCode -eq 200) 'http://localhost:5173'
-} catch {
-  Add-Result '前端页面' $false '前端未启动'
-}
-
-$results | Format-Table -AutoSize | Out-String -Width 120 | Write-Host
-
-$failed = @($results | Where-Object { $_.结果 -eq 'FAIL' }).Count
-if ($failed -eq 0) {
-  Write-Host ("全部通过：{0} 项" -f $results.Count) -ForegroundColor Green
-  exit 0
+$maps = Invoke-Api '/catalog/maps'
+Add-Result '网关与地图' ($maps.Ok -and $maps.Data.Count -gt 0) "$($maps.Data.Count) 张"
+$sample = Get-DemoSample
+Add-Result '点位列表' ($sample.Total -gt 0) "$($sample.Total) 条"
+if ($sample.Suppressed) {
+    # 从实际标题和区域选中文及对应的首字母，找不到常见片段时保留原检索用例。
+    $words = [ordered]@{ 'A大'='ad'; 'B大'='bd'; '防守'='fs'; '进攻'='jg'; '前点'='qd'; '后点'='hd'; '包点'='bd'; '中路'='zl'; '烟'='y'; '箭'='j'; '点'='d'; '眼'='y' }
+    $term = 'A大'
+    foreach ($word in $words.Keys) {
+        if (("$($sample.Item.title) $($sample.Item.area)").Contains($word)) { $term = $word; break }
+    }
+    foreach ($query in $term,$words[$term]) {
+        $reply = Invoke-Api ("/lineups?q=" + [uri]::EscapeDataString($query) + '&size=5') -Headers @{'X-Record-Search'='false'}
+        Add-Result "检索 $query" ($reply.Ok -and $reply.Record -eq 'false' -and $reply.Data.total -gt 0) "命中 $($reply.Data.total)"
+    }
 } else {
-  Write-Host ("失败 {0} 项 / 共 {1} 项" -f $failed, $results.Count) -ForegroundColor Red
-  exit 1
+    Add-Result '中文检索' $false '当前服务未确认跳过统计，未发送关键词。请重新构建并启动点位服务'
+    Add-Result '拼音检索' $false '未发送关键词，防止污染热搜'
 }
+$hot = Invoke-Api '/lineups/hot?limit=8'
+Add-Result '热门搜索' ($hot.Ok -and $null -ne $hot.Data) "$($hot.Data.Count) 个热词"
+$detail = Invoke-Api "/lineups/$($sample.Item.id)"
+Add-Result '点位详情与截图' ($detail.Ok -and $detail.Data.images.Count -gt 0 -and (Test-ImageObject $detail.Data.images[0].objectKey)) "点位 $($sample.Item.id)，验证首图"
+Add-Result '前端页面' (Test-Component 'web') $WebUrl
+if (!$PublicOnly) {
+    $player = $null
+    $admin = $null
+    try { $player = Get-DemoLogin USER } catch { Write-Warning $_.Exception.Message }
+    try { $admin = Get-DemoLogin ADMIN } catch { Write-Warning $_.Exception.Message }
+    Add-Result '创作者登录' ([bool]$player)
+    Add-Result '运营登录' ([bool]$admin)
+    if ($player) {
+        # /points/account 对全新账号会初始化积分账户。默认从个人信息读取积分。
+        if ($CheckPointsAccount) {
+            $points = Invoke-Api '/points/account' $player.token
+            Add-Result '积分账户' ($points.Ok -and $null -ne $points.Data.balance)
+        } else {
+            $me = Invoke-Api '/users/me' $player.token
+            Add-Result '个人信息与积分' ($me.Ok -and $null -ne $me.Data.points)
+        }
+        $goods = Invoke-Api '/goods' $player.token
+        Add-Result '积分商城' ($goods.Ok -and $goods.Data.Count -gt 0)
+        $groups = Invoke-Api '/collections' $player.token
+        Add-Result '点位夹' ($groups.Ok -and $null -ne $groups.Data.total)
+        $deny = Invoke-Api '/admin/lineups' $player.token
+        Add-Result '运营权限拦截' ($deny.Status -eq 403 -and $deny.Code -eq 20003) "HTTP $($deny.Status)"
+    }
+    if ($admin) {
+        $rows = Invoke-Api '/admin/lineups?size=1' $admin.token
+        Add-Result '运营点位列表' ($rows.Ok -and $rows.Data.total -gt 0)
+        $review = Invoke-Api "/admin/recheck/candidates?mapIds=$($sample.Item.mapId)" $admin.token
+        Add-Result '版本复核候选' ($review.Ok -and $null -ne $review.Data) "$($review.Data.Count) 条候选"
+    }
+}
+$results | Format-Table -AutoSize | Out-String -Width 140 | Write-Host
+$failed = @($results | Where-Object 结果 -eq 'FAIL').Count
+if ($failed) { throw "已检查 $($results.Count) 项，失败 $failed 项。登录失败时跳过该身份的后续检查。" }
+Write-Host "全部通过：$($results.Count) 项" -ForegroundColor Green

@@ -13,10 +13,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 
-/**
- * 种子账号的密码在 SQL 里是占位符，启动时补成真正的 BCrypt 哈希。
- * 这样仓库里不出现明文/固定哈希，换机器也能复现。
- */
+/** 仅初始化新库内仍为占位符的两条示例用户记录。 */
 @Component
 public class AuthSeeder implements ApplicationRunner {
 
@@ -25,8 +22,10 @@ public class AuthSeeder implements ApplicationRunner {
     private final UserMapper userMapper;
     private final PasswordEncoder encoder;
 
-    @Value("${app.auth.default-password}")
-    private String defaultPassword;
+    @Value("${VALO_SEED_PLAYER_PASSWORD:}")
+    private String playerPassword;
+    @Value("${VALO_SEED_ADMIN_PASSWORD:}")
+    private String adminPassword;
 
     public AuthSeeder(UserMapper userMapper, PasswordEncoder encoder) {
         this.userMapper = userMapper;
@@ -40,11 +39,22 @@ public class AuthSeeder implements ApplicationRunner {
         if (pending.isEmpty()) {
             return;
         }
-        String hash = encoder.encode(defaultPassword);
-        for (UserEntity u : pending) {
-            u.setPasswordHash(hash);
-            userMapper.updateById(u);
-            log.info("seed account ready: {} ({})", u.getUsername(), u.getRole());
+        if (!valid(playerPassword) || !valid(adminPassword) || playerPassword.equals(adminPassword)) {
+            log.warn("示例用户未初始化，请为玩家和运营分别配置不同的初始密码，详见 README");
+            return;
         }
+        for (UserEntity u : pending) {
+            String password;
+            if (Long.valueOf(1).equals(u.getId()) && "creator".equals(u.getRole())) password = playerPassword;
+            else if (Long.valueOf(2).equals(u.getId()) && "admin".equals(u.getRole())) password = adminPassword;
+            else continue;
+            u.setPasswordHash(encoder.encode(password));
+            userMapper.updateById(u);
+        }
+    }
+
+    private boolean valid(String value) {
+        return value != null && !value.isBlank() && value.length() >= 8
+                && value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 72;
     }
 }

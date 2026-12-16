@@ -32,6 +32,8 @@ const routes = [
       { path: 'maps', name: 'admin-maps', component: () => import('@/views/admin/MapsView.vue') },
       { path: 'review', name: 'admin-review', component: () => import('@/views/admin/ReviewView.vue') },
       { path: 'recheck', name: 'admin-recheck', component: () => import('@/views/admin/RecheckView.vue') },
+      { path: 'users', name: 'admin-users', component: () => import('@/views/admin/UsersView.vue') },
+      { path: 'goods', name: 'admin-goods', component: () => import('@/views/admin/GoodsView.vue') },
       { path: 'expired', redirect: '/admin/recheck' }
     ]
   },

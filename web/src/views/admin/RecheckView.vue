@@ -1,8 +1,9 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import {
   getMaps, getAgents, adminRecheckCandidates, adminRecheckApply, storageUrl
 } from '@/api/live'
+import UiModal from '@/components/ui/UiModal.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import { toast, toastError } from '@/composables/toast'
 
@@ -22,21 +23,51 @@ const invalidSet = ref(new Set())
 const validCount = computed(() => rows.value.filter((r) => !invalidSet.value.has(r.id)).length)
 const invalidCount = computed(() => rows.value.filter((r) => invalidSet.value.has(r.id)).length)
 
-async function loadDict() {
-  maps.value = await getMaps()
-  const all = []
-  for (const m of maps.value) {
-    try {
-      const list = await getAgents(m.id)
-      for (const a of list) {
-        if (!all.find((x) => x.id === a.id)) all.push(a)
-      }
-    } catch (e) {
-      /* 单张地图没英雄时忽略 */
-    }
-  }
-  agents.value = all
+const ready = ref(false)
+const failure = ref('')
+const confirming = ref(false)
+const expanded = ref('maps')
+const drawer = ref(null)
+let resize
+
+// Measure before Vue swaps the options. Only the clipping area changes size.
+function toggleGroup(key) {
+  const panel = drawer.value
+  const from = panel.getBoundingClientRect().height
+  resize?.cancel()
+  expanded.value = expanded.value === key ? '' : key
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const to = expanded.value ? panel.querySelector('#' + key).scrollHeight : 0
+  resize = panel.animate([{ height: from + 'px' }, { height: to + 'px' }], {
+    duration: 320, easing: 'cubic-bezier(.22,1,.36,1)'
+  })
 }
+onBeforeUnmount(() => resize?.cancel())
+const locked = computed(() => loading.value || submitting.value)
+const groups = computed(() => [
+  { key:'maps', label:'影响地图', options:maps.value, selected:mapIds.value },
+  { key:'agents', label:'影响英雄', options:agents.value, selected:agentIds.value }
+])
+const publishCount = computed(() => rows.value.filter(r => r.status === 0 && !invalidSet.value.has(r.id)).length)
+const removeCount = computed(() => rows.value.filter(r => r.status === 1 && invalidSet.value.has(r.id)).length)
+
+async function loadDict() {
+  failure.value = ''
+  try {
+    // The catalog exposes the full agent roster at /maps/0/agents.
+    const [areas, heroes] = await Promise.all([getMaps(), getAgents()])
+    maps.value = areas
+    agents.value = heroes
+    ready.value = true
+  } catch (e) { failure.value = e.message || '复核范围加载失败' }
+}
+
+watch([mapIds, agentIds, version], () => {
+  generated.value = false
+  confirming.value = false
+  result.value = null
+  rows.value = []
+}, { deep:true })
 
 function toggle(list, id) {
   const i = list.indexOf(id)
@@ -56,7 +87,8 @@ async function generate() {
       agentIds: agentIds.value.length ? agentIds.value.join(',') : undefined
     })
     rows.value = list
-    invalidSet.value = new Set()
+    invalidSet.value = new Set(list.filter(r => r.status === 0).map(r => r.id))
+    expanded.value = ''
     generated.value = true
     result.value = null
     toast(`已生成 ${list.length} 条候选`, 'ok')
@@ -82,7 +114,7 @@ function markAllValid() {
 }
 
 async function submit() {
-  if (!rows.value.length) return
+  if (!generated.value || !rows.value.length || locked.value || !confirming.value) return
   submitting.value = true
   try {
     const validIds = rows.value.filter((r) => !invalidSet.value.has(r.id)).map((r) => r.id)
@@ -96,12 +128,9 @@ async function submit() {
     })
     result.value = res
     toast(`复核完成：有效 ${res.valid} 条，失效 ${res.invalid} 条`, 'ok')
-    rows.value = rows.value.map((r) => ({
-      ...r,
-      status: invalidSet.value.has(r.id) ? 0 : 1,
-      gameVersion: invalidSet.value.has(r.id) ? r.gameVersion : version.value.trim(),
-      verifiedAt: new Date().toISOString().slice(0, 10)
-    }))
+    confirming.value = false
+    generated.value = false
+    rows.value = []
   } catch (e) {
     toastError(e.message)
   } finally {
@@ -113,175 +142,125 @@ onMounted(loadDict)
 </script>
 
 <template>
-  <div class="view">
+  <div class="view work">
     <header class="head">
       <div>
-        <p class="label">VERSION RECHECK</p>
         <h1 class="head__t">版本复核</h1>
-        <p class="head__s">
-          选版本与影响范围，系统圈出候选点位；逐条判定仍有效或已失效。确认有效的刷新版本与校验时间，
-          失效的立即下架，结果写入复核日志。
-        </p>
+        <p class="head__s">按地图和英雄筛选候选点位。提交前可逐条调整有效状态。</p>
       </div>
-      <span class="head__n mono">{{ rows.length }} CANDIDATES</span>
     </header>
-
-    <section class="panel cfg">
-      <div class="cfg__row">
-        <label class="fld">
-          <span>目标版本</span>
-          <input v-model="version" class="inp" placeholder="例如 v12.09" />
-        </label>
-        <div class="cfg__hint mono">更新后点位会按新手感重新校验，失效的直接下架</div>
+    <p v-if="failure" class="ops-error" role="alert">{{ failure }} <UiButton @click="loadDict">重新加载</UiButton></p>
+    <p v-else-if="!ready" class="blank" role="status">正在读取地图和英雄…</p>
+    <fieldset v-else class="scope ops-appear" :disabled="locked">
+      <div class="version">
+        <label for="version">目标版本</label>
+        <input id="version" v-model="version" placeholder="例如 v12.09" maxlength="32" />
+        <span>不选则包含全部，最多生成 800 条候选。</span>
       </div>
-
-      <div class="cfg__row cfg__row--chips">
-        <span class="lbl">影响地图</span>
-        <div class="chips">
-          <button
-            v-for="m in maps"
-            :key="m.id"
-            class="chip"
-            :class="{ on: mapIds.includes(m.id) }"
-            @click="toggle(mapIds, m.id)"
-          >
-            {{ m.nameCn }}
+      <div class="switches">
+        <button v-for="g in groups" :key="g.key" class="fold" type="button" :id="g.key + '-toggle'"
+          :aria-controls="g.key" :aria-expanded="expanded === g.key" @click="toggleGroup(g.key)">
+          <span>{{ g.label }}</span>
+          <span class="summary">{{ g.selected.length ? g.options.filter(o => g.selected.includes(o.id)).map(o => o.nameCn).join('、') : '全部' }}</span>
+          <span class="count">{{ g.selected.length ? '已选 ' + g.selected.length : '共 ' + g.options.length }}</span>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 6l5 5 5-5" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+      </div>
+      <div class="drawer" ref="drawer">
+        <div v-for="g in groups" :key="g.key" class="options" :id="g.key" role="group"
+          :aria-labelledby="g.key + '-toggle'" :inert="expanded !== g.key">
+          <button v-for="o in g.options" :key="o.id" :aria-pressed="g.selected.includes(o.id)"
+            @click="toggle(g.selected, o.id)">
+            <img v-if="o.avatarUrl" :src="o.avatarUrl" alt="" />
+            <span v-else class="check" aria-hidden="true"></span>
+            {{ o.nameCn }}
           </button>
         </div>
       </div>
-
-      <div class="cfg__row cfg__row--chips">
-        <span class="lbl">影响英雄</span>
-        <div class="chips">
-          <button
-            v-for="a in agents"
-            :key="a.id"
-            class="chip"
-            :class="{ on: agentIds.includes(a.id) }"
-            @click="toggle(agentIds, a.id)"
-          >
-            <img v-if="a.avatarUrl" class="chip__av" :src="a.avatarUrl" alt="" />
-            {{ a.nameCn }}
-          </button>
-        </div>
+      <div class="tools">
+        <span>{{ generated ? '修改版本或范围后需要重新生成候选。' : '生成候选不会修改点位。' }}</span>
+        <UiButton variant="primary" :loading="loading" :disabled="!version.trim() || locked" @click="generate">生成候选</UiButton>
       </div>
-
-      <div class="cfg__foot">
-        <span class="mono hint">不选地图 / 英雄 = 全量圈定（最多 800 条）</span>
-        <UiButton variant="primary" :loading="loading" @click="generate">生成候选</UiButton>
+    </fieldset>
+    <p v-if="result" role="status" class="ops-success ops-appear">
+      {{ result.version }} 复核完成 · 有效 {{ result.valid }} 条 · 失效 {{ result.invalid }} 条 · 日志 #{{ result.logId }}
+    </p>
+    <p v-if="generated && !rows.length" class="blank" role="status">当前范围内没有点位，试试减少筛选条件。</p>
+    <section v-else-if="generated" class="records">
+      <div class="tools batch">
+        <div><h2 class="record-title">候选点位 · {{ rows.length }}</h2>
+          <p class="meta">默认保留原上架状态。有效 {{ validCount }} 条，失效 {{ invalidCount }} 条。</p>
+        </div>
+        <UiButton :disabled="!invalidCount || locked" @click="markAllValid">全部标为仍有效</UiButton>
+        <UiButton variant="primary" :disabled="locked" @click="confirming = true">提交复核</UiButton>
       </div>
-    </section>
-
-    <div v-if="result" class="panel summary">
-      <div class="summary__i"><span class="mono">有效</span><b>{{ result.valid }}</b></div>
-      <div class="summary__i"><span class="mono">失效</span><b class="bad">{{ result.invalid }}</b></div>
-      <div class="summary__i"><span class="mono">版本</span><b>{{ result.version }}</b></div>
-      <div class="summary__i"><span class="mono">日志</span><b>#{{ result.logId }}</b></div>
-    </div>
-
-    <section v-if="generated" class="panel list">
-      <div class="list__head">
-        <div class="list__info">
-          <span class="mono">候选点位 · 有效 {{ validCount }} · 失效 {{ invalidCount }}</span>
-          <span class="mono hint">失效点位会立即下架；「全部标为仍有效」只改勾选，点提交才写库</span>
+      <article v-for="(r,i) in rows" :key="r.id" class="record" :style="{ '--order': Math.min(i,5) }">
+        <div class="preview">
+          <img v-if="r.coverKey" loading="lazy" :src="storageUrl(r.coverKey)" alt="" />
+          <span v-else>暂无封面</span>
         </div>
-        <div class="list__acts">
-          <UiButton :disabled="!rows.length || !invalidCount" @click="markAllValid">
-            全部标为仍有效
-          </UiButton>
-          <UiButton variant="primary" :loading="submitting" :disabled="!rows.length" @click="submit">
-            提交复核（有效 {{ validCount }} / 失效 {{ invalidCount }}）
-          </UiButton>
-        </div>
-      </div>
-
-      <article v-for="r in rows" :key="r.id" class="row" :class="{ off: invalidSet.has(r.id) }">
-        <div class="row__thumb">
-          <img v-if="r.coverKey" :src="storageUrl(r.coverKey)" alt="" />
-        </div>
-        <div class="row__main">
-          <div class="row__title">
-            <span class="mono row__id">#{{ r.id }}</span>
-            <span>{{ r.title }}</span>
-          </div>
-          <p class="row__meta">
-            {{ r.mapName }} · {{ r.area }} · {{ r.side === 1 ? '进攻' : '防守' }} · {{ r.agentName }} / {{ r.abilityName }}
-            <span class="mono">· {{ r.gameVersion }} · 校验 {{ r.verifiedAt || '—' }}</span>
+        <div>
+          <h2 class="record-title">{{ r.title }}</h2>
+          <p class="meta">
+            <span class="mono">#{{ r.id }}</span>
+            <span>{{ r.mapName }} {{ r.area }}</span>
+            <span :class="r.side === 1 ? 'no' : 'yes'">{{ r.side === 1 ? '进攻' : '防守' }}</span>
+            <span>{{ r.agentName }} · {{ r.abilityName }}</span>
+            <span>{{ r.gameVersion }}</span>
+            <span v-if="r.verifiedAt">上次校验 {{ r.verifiedAt }}</span>
+            <span v-if="r.status === 0" class="no">已下架</span>
           </p>
         </div>
-        <div class="row__seg">
-          <button class="seg" :class="{ on: !invalidSet.has(r.id) }" @click="mark(r, false)">仍有效</button>
-          <button class="seg seg--bad" :class="{ on: invalidSet.has(r.id) }" @click="mark(r, true)">已失效</button>
+        <div class="actions">
+          <button class="act" :disabled="locked" :aria-pressed="!invalidSet.has(r.id)" @click="mark(r,false)">仍有效</button>
+          <button class="act warn" :disabled="locked" :aria-pressed="invalidSet.has(r.id)" @click="mark(r,true)">已失效</button>
         </div>
       </article>
-
-      <p v-if="!rows.length" class="empty mono">这个范围里没有点位</p>
     </section>
-
-    <div v-else-if="!generated" class="empty-panel panel">
-      <p class="mono">选好版本与范围后点「生成候选」</p>
-    </div>
+    <UiModal :model-value="confirming" title="确认提交复核" width="460px" @update:model-value="!submitting && (confirming = false)">
+      <p>将 {{ validCount }} 条有效点位更新至 {{ version.trim() }}，其中 {{ publishCount }} 条将重新上架。</p>
+      <p class="risk">失效 {{ invalidCount }} 条，其中 {{ removeCount }} 条将从点位库下架。</p>
+      <template #footer>
+        <UiButton :disabled="submitting" @click="confirming = false">返回检查</UiButton>
+        <UiButton variant="primary" :loading="submitting" @click="submit">确认提交</UiButton>
+      </template>
+    </UiModal>
   </div>
 </template>
 
 <style scoped>
-.head {
-  display: flex; align-items: flex-end; justify-content: space-between; gap: 18px;
-  padding-bottom: 16px; border-bottom: 1px solid var(--line);
-}
-.head__t { font-size: 26px; font-weight: 600; color: var(--hi); margin-top: 8px; }
-.head__s { margin-top: 7px; max-width: 660px; font-size: 13px; line-height: 1.7; color: var(--dim); }
-.head__n { font-size: 11px; letter-spacing: 0.14em; color: var(--faint); }
+.scope { min-width:0; border:none; margin:0; padding:0; }
+.version,.fold { display:grid; grid-template-columns:105px 172px 1fr; align-items:center; gap:15px; color:var(--hi); font-size:15px; }
+.version { margin:22px 0; }
+.version input { min-width:0; height:42px; background:var(--panel); color:var(--hi); padding:0 12px; border:1px solid var(--line-3); border-radius:var(--r-md); }
+.version span,.tools span,.summary,.count { color:var(--dim); font-size:14px; }
+.switches { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; border-block:1px solid var(--line); }
+.fold { width:100%; grid-template-columns:auto minmax(0,1fr) auto auto; min-height:60px; text-align:left; transition:color .2s, box-shadow .2s; }
+.fold[aria-expanded=true] { box-shadow:inset 0 -2px var(--accent); }
+.scope .fold:enabled:active, .scope .options button:enabled:active { transform:none; }
+.summary { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fold svg { transition:transform .32s var(--ease); }
+.fold[aria-expanded=true] svg { transform:rotate(180deg); }
+.fold:hover,.fold[aria-expanded=true] svg { color:var(--accent-hi); }
+.drawer { position:relative; overflow:clip; }
+.options { display:grid; grid-template-columns:repeat(auto-fill,minmax(128px,1fr)); gap:6px; padding:18px 3px; transition:opacity .24s var(--ease); }
+.options[inert] { position:absolute; inset:0 0 auto; visibility:hidden; opacity:0; }
 
-.cfg { margin-top: 16px; padding: 14px; background: var(--panel); }
-.cfg__row { display: flex; align-items: flex-start; gap: 14px; padding: 8px 0; }
-.cfg__row--chips { border-top: 1px solid var(--line); padding-top: 12px; }
-.cfg__hint { font-size: 11px; color: var(--faint); letter-spacing: 0.06em; }
-.fld { display: flex; flex-direction: column; gap: 6px; }
-.fld > span { font-size: 12.5px; color: var(--dim); }
-.inp { height: 30px; width: 180px; padding: 0 9px; border: 1px solid var(--line); background: var(--panel-2); color: var(--hi); font-size: 14px; outline: none; }
-.lbl { flex: none; width: 64px; padding-top: 6px; font-size: 12.5px; color: var(--dim); }
-.chips { display: flex; flex-wrap: wrap; gap: 5px; }
-.chip {
-  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px;
-  border: 1px solid var(--line); color: var(--dim); font-size: 13px;
-}
-.chip:hover { color: var(--text); border-color: var(--line-2); }
-.chip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-hi); }
-.chip__av { width: 16px; height: 16px; object-fit: cover; border: 1px solid var(--line-2); }
-.cfg__foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
-
-.summary { display: flex; gap: 26px; margin-top: 12px; padding: 12px 14px; background: var(--panel); }
-.summary__i { display: flex; align-items: baseline; gap: 8px; }
-.summary__i span { font-size: 11px; letter-spacing: 0.14em; color: var(--faint); }
-.summary__i b { font-size: 19px; font-weight: 500; color: var(--hi); }
-.summary__i b.bad { color: var(--bad); }
-
-.list { margin-top: 12px; background: var(--panel); }
-.list__head { position: sticky; top: var(--rail); z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 11px; letter-spacing: 0.14em; color: var(--faint); }
-.list__info { display: flex; flex-direction: column; gap: 3px; }
-.row { display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--line); }
-.row.off { opacity: 0.55; }
-.row__thumb { flex: none; width: 76px; height: 44px; background: #0a0f11; border: 1px solid var(--line); overflow: hidden; }
-.row__thumb img { width: 100%; height: 100%; object-fit: cover; }
-.row__main { flex: 1; min-width: 0; }
-.row__title { display: flex; align-items: center; gap: 8px; font-size: 14.5px; color: var(--hi); }
-.row__id { font-size: 10.5px; color: var(--faint); }
-.row__meta { margin-top: 3px; font-size: 12px; color: var(--dim); }
-.row__meta .mono { color: var(--faint); }
-.row__seg { display: flex; gap: 4px; }
-.seg { height: 26px; padding: 0 10px; border: 1px solid var(--line-2); font-size: 11.5px; color: var(--dim); }
-.seg.on { border-color: var(--ok); color: var(--ok); background: rgba(63, 163, 106, 0.08); }
-.seg--bad.on { border-color: var(--bad); color: var(--bad); background: rgba(214, 78, 62, 0.08); }
-.list__foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); }
-.list__acts { display: flex; align-items: center; gap: 10px; }
-.hint { font-size: 11px; color: var(--faint); }
-.empty { padding: 30px 0; text-align: center; font-size: 11.5px; letter-spacing: 0.1em; color: var(--faint); }
-.empty-panel { margin-top: 12px; padding: 50px; text-align: center; color: var(--faint); font-size: 11.5px; letter-spacing: 0.12em; }
-
-@media (max-width: 760px) {
-  .head { flex-direction: column; align-items: flex-start; }
-  .cfg__row { flex-direction: column; }
-  .row { flex-wrap: wrap; }
+.options button { display:flex; gap:10px; align-items:center; font-size:14px; color:var(--text); padding:0 12px; min-height:43px; border-radius:var(--r-md); background:var(--panel); transition:color .2s,background .2s; }
+.options button:hover { background:var(--panel-3); color:var(--hi); }
+.options [aria-pressed=true] { background:rgba(255,78,18,.12); color:var(--accent-hi); box-shadow:inset 2px 0 var(--accent); }
+.check { width:12px; height:12px; border:1px solid var(--line-3); }
+[aria-pressed=true] .check { background:var(--accent); border-color:var(--accent); box-shadow:inset 0 0 0 2px var(--panel); }
+.options img { width:30px; height:30px; object-fit:contain; }
+.tools { justify-content:space-between; }
+.batch > div { margin-right:auto; }
+.risk { color:var(--attack); margin-top:12px; }
+@media(max-width:700px) {
+  .version { grid-template-columns:82px 1fr; }
+  .version span { grid-column:1/-1; }
+  .switches { grid-template-columns:1fr; gap:0; }
+  .fold { grid-template-columns:80px minmax(0,1fr) auto auto; gap:8px; min-height:52px; }
+  .tools > div { width:100%; }
+  .options { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 </style>

@@ -1,153 +1,83 @@
-﻿<script setup>
+<script setup>
+import './adminWork.css'
+import { computed, ref, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
+import UiIcon from '@/components/UiIcon.vue'
 const route = useRoute()
-
 const nav = [
-  { to: '/admin/dashboard', label: '运营看板' },
-  { to: '/admin/lineups', label: '点位管理' },
-  { to: '/admin/maps', label: '地图底图' },
-  { to: '/admin/review', label: '投稿审核' },
-  { to: '/admin/recheck', label: '版本复核' }
+  ['dashboard', '运营看板'], ['lineups', '点位管理'], ['maps', '地图管理'],
+  ['review', '投稿审核'], ['recheck', '版本复核'], ['users', '用户管理'], ['goods', '商品库存']
 ]
-const isOn = (to) => route.path === to || route.path.startsWith(to + '/')
+const current = computed(() => nav.findIndex(([key]) => route.name === 'admin-' + key))
+const rail = ref(null)
+watch(current, async () => {
+  await nextTick()
+  const el = rail.value?.querySelector('[aria-current="page"]')
+  if (el && rail.value.scrollWidth > rail.value.clientWidth)
+    rail.value.scrollLeft = el.offsetLeft - (rail.value.clientWidth - el.offsetWidth) / 2
+}, { immediate:true, flush:'post' })
 </script>
-
 <template>
   <div class="admin">
-    <aside class="side panel">
-      <div class="side__head">
-        <span class="side__t mono">运营后台</span>
-      </div>
-      <nav class="side__nav">
-        <router-link v-for="n in nav" :key="n.to" :to="n.to" class="item" :class="{ on: isOn(n.to) }">
-          {{ n.label }}
-        </router-link>
+    <aside class="side">
+      <h2>运营后台</h2>
+      <nav ref="rail" aria-label="运营导航" :style="{ '--pos': current }">
+        <router-link v-for="[key,label] in nav" :key="key" :to="'/admin/' + key">{{ label }}</router-link>
       </nav>
-      <div class="side__foot">
-        <router-link to="/" class="back mono">返回用户端</router-link>
-      </div>
+      <router-link to="/" class="back"><UiIcon name="prev" />返回用户端</router-link>
     </aside>
-
-    <main class="main">
-      <router-view />
+    <main class="workspace">
+      <router-view v-slot="{Component}">
+        <transition name="workspace" mode="out-in"><component :is="Component" :key="route.name" /></transition>
+      </router-view>
     </main>
   </div>
 </template>
-
 <style scoped>
-.admin {
-  display: grid;
-  grid-template-columns: 208px minmax(0, 1fr);
-  gap: 18px;
-  max-width: var(--page-max);
-  margin: 0 auto;
-  padding: 18px 24px 48px;
+.admin { width:min(100%,var(--page-max)); margin:auto; display:grid; grid-template-columns:196px minmax(0,1fr); gap:clamp(28px,4vw,68px); align-items:start; padding:42px clamp(20px,4vw,64px) 90px }
+.side { position:sticky; top:calc(var(--rail) + 36px); min-width:0; color:var(--dim) }
+h2 { color:var(--hi); font-size:18px; margin:0 0 22px 16px }
+nav { position:relative; border-block:1px solid var(--line); padding:10px 0 }
+nav::before { content:''; position:absolute; inset:10px 0 auto; height:46px; background:linear-gradient(90deg,var(--accent-soft),transparent); border-left:3px solid var(--accent); transform:translateY(calc(100% * var(--pos))); transition:transform .34s var(--ease) }
+nav a,.back { display:flex; align-items:center; height:46px; padding:0 16px; position:relative; transition:color .2s,transform .24s var(--ease); white-space:nowrap }
+nav a[aria-current],nav a:hover,.back:hover { color:var(--hi) }
+nav a[aria-current] { font-weight:600 }
+.back { font-size:14px; margin-top:12px; padding-left:6px; gap:6px }
+.workspace { min-width:0 }
+.workspace :deep(.view .head) { padding-bottom:22px; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap }
+.workspace :deep(.view .head .label) { display:none }
+.workspace :deep(.view .head__t) { font:600 clamp(26px,2.5vw,36px)/1.3 var(--sans); color:var(--hi); margin:0; letter-spacing:-.02em }
+.workspace :deep(.view .head__s) { margin:8px 0 0; color:var(--dim); font-size:14px; line-height:1.65 }
+.workspace :deep(.view .head__n) { font:14px var(--sans); color:var(--dim); letter-spacing:normal }
+.workspace :deep(.view .row),.workspace :deep(.view .card) { border-radius:var(--r-md); transition:background .22s,border-color .22s,transform .28s var(--ease) }
+.workspace :deep(.view .row:hover),.workspace :deep(.view .card:hover) { background:var(--panel-2); border-color:var(--line-3) }
+.workspace :deep(.corner::before),.workspace :deep(.corner::after) { display:none }
+.workspace :deep(.bar .choice) { width:172px }
+.workspace :deep(.ops-error),.workspace :deep(.ops-success) { margin:20px 0; color:var(--hi) }
+.workspace :deep(.ops-error) { color:var(--attack) }
+@media (prefers-reduced-motion:no-preference) {
+  .workspace-enter-active,.workspace-leave-active { transition:transform .28s var(--ease),opacity .22s }
+  .workspace-leave-active { transition-duration:.1s }
+  .workspace-enter-from { transform:translateY(10px); opacity:0 }
+  .workspace-leave-to { transform:translateY(-4px); opacity:0 }
+  .workspace :deep(.ops-appear),.workspace :deep(.ops-success),.workspace :deep(.list > .row),.workspace :deep(.grid > .card) { animation:ops-in .34s var(--ease) backwards }
+  @keyframes ops-in { from { opacity:0; transform:translateY(7px) } }
 }
-.side {
-  position: sticky;
-  top: calc(var(--rail) + 18px);
-  align-self: start;
-  background: var(--panel);
-  display: flex;
-  flex-direction: column;
+@media (hover:hover) and (prefers-reduced-motion:no-preference) { nav a:hover { transform:translateX(4px) } }
+@media(max-width:960px) {
+  .admin { display:block; padding:12px 16px 100px }
+  .side { position:static; margin-bottom:22px; display:grid; grid-template-columns:1fr auto; align-items:center }
+  h2,.back { margin:0; padding:0 }
+  nav { grid-row:2; grid-column:1/-1; display:flex; overflow-x:auto; padding:0; scrollbar-width:thin; scroll-behavior:smooth }
+  nav::before { display:none }
+  nav a { flex:none; padding:0 13px }
+  nav a[aria-current] { box-shadow:inset 0 -2px var(--accent) }
+  .workspace :deep(.view .head) { align-items:flex-start; padding-bottom:16px }
+  .workspace :deep(.view .bar) { flex-wrap:wrap }
 }
-.side__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 11px 12px;
-  border-bottom: 1px solid var(--line);
-}
-.side__t {
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  color: var(--faint);
-}
-.side__nav {
-  display: flex;
-  flex-direction: column;
-}
-.item {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--line);
-  font-size: 14px;
-  color: var(--dim);
-  transition:
-    color 0.15s,
-    background-color 0.15s;
-}
-.item:hover {
-  color: var(--text);
-  background: var(--panel-2);
-}
-.item.on {
-  color: var(--hi);
-  background: var(--panel-2);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-.side__foot {
-  padding: 12px;
-  margin-top: auto;
-  border-top: 1px solid var(--line);
-}
-.back {
-  font-size: 11.5px;
-  letter-spacing: 0.12em;
-  color: var(--faint);
-}
-.back:hover {
-  color: var(--accent);
-}
-.main {
-  min-width: 0;
-}
-
-@media (max-width: 900px) {
-  .admin {
-    grid-template-columns: 1fr;
-    padding: 12px;
-  }
-  .side {
-    position: static;
-  }
-  .side__nav {
-    flex-direction: row;
-  }
-  .item {
-    flex: 1;
-    text-align: center;
-    border-bottom: 0;
-    border-right: 1px solid var(--line);
-  }
-  .side__foot {
-    display: none;
-  }
-}
-
-.side__t {
-  font: 600 16px var(--sans);
-}
-.item {
-  min-height: 42px;
-}
-.main :deep(.label) {
-  font-size: 13px;
-  letter-spacing: normal;
-}
-.main :deep(th) {
-  letter-spacing: normal;
-}
-@media (max-width: 700px) {
-  .side__nav {
-    overflow: auto;
-  }
-  .item {
-    white-space: nowrap;
-    flex: none;
-  }
-  .main {
-    min-width: 0;
-    overflow: auto;
-  }
+@media(max-width:700px) {
+  nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); overflow:visible }
+  nav a { font-size:14px; justify-content:center; padding:0; height:40px }
+  nav a[aria-current] { background:var(--accent-soft) }
 }
 </style>

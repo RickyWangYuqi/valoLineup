@@ -52,6 +52,14 @@ spring:
           uri: lb://valolineup-mall
           predicates:
             - Path=/api/v1/goods/**,/api/v1/orders/**,/api/v1/coupons/**
+        - id: admin-users
+          uri: lb://valolineup-user
+          predicates:
+            - Path=/api/v1/admin/users/**
+        - id: admin-goods
+          uri: lb://valolineup-mall
+          predicates:
+            - Path=/api/v1/admin/goods/**
         - id: admin-maps
           uri: lb://valolineup-catalog
           predicates:

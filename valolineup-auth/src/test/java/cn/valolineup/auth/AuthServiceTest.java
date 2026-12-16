@@ -25,7 +25,9 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
 
-    private static final String SECRET = "unit-test-secret-0123456789-abcdef";
+    private static final String ACCOUNT = java.util.UUID.randomUUID().toString();
+    private static final String PASSWORD = java.util.UUID.randomUUID().toString();
+    private static final String SECRET = java.util.UUID.randomUUID().toString();
 
     @Mock
     private UserMapper userMapper;
@@ -45,7 +47,7 @@ class AuthServiceTest {
         UserEntity u = new UserEntity();
         u.setId(1L);
         u.setUsername(account);
-        u.setNickname("Kuro");
+        u.setNickname("测试玩家");
         u.setRole("creator");
         u.setStatus(status);
         u.setPasswordHash(encoder.encode(rawPassword));
@@ -54,24 +56,24 @@ class AuthServiceTest {
 
     @Test
     void loginReturnsAccessAndRefreshToken() {
-        when(userMapper.selectOne(any())).thenReturn(user("kuro", "valo1234", 1));
+        when(userMapper.selectOne(any())).thenReturn(user(ACCOUNT, PASSWORD, 1));
         LoginRequest req = new LoginRequest();
-        req.setAccount("kuro");
-        req.setPassword("valo1234");
+        req.setAccount(ACCOUNT);
+        req.setPassword(PASSWORD);
 
         LoginResponse res = authService.login(req);
 
         assertNotNull(res.getToken());
         assertNotNull(res.getRefreshToken());
         assertEquals("creator", res.getRole());
-        assertEquals("Kuro", res.getNickname());
+        assertEquals("测试玩家", res.getNickname());
     }
 
     @Test
     void loginWithWrongPasswordFails() {
-        when(userMapper.selectOne(any())).thenReturn(user("kuro", "valo1234", 1));
+        when(userMapper.selectOne(any())).thenReturn(user(ACCOUNT, PASSWORD, 1));
         LoginRequest req = new LoginRequest();
-        req.setAccount("kuro");
+        req.setAccount(ACCOUNT);
         req.setPassword("wrong");
 
         BizException e = assertThrows(BizException.class, () -> authService.login(req));
@@ -80,10 +82,10 @@ class AuthServiceTest {
 
     @Test
     void disabledAccountRejected() {
-        when(userMapper.selectOne(any())).thenReturn(user("kuro", "valo1234", 0));
+        when(userMapper.selectOne(any())).thenReturn(user(ACCOUNT, PASSWORD, 0));
         LoginRequest req = new LoginRequest();
-        req.setAccount("kuro");
-        req.setPassword("valo1234");
+        req.setAccount(ACCOUNT);
+        req.setPassword(PASSWORD);
 
         BizException e = assertThrows(BizException.class, () -> authService.login(req));
         assertEquals(20003, e.getCode());
@@ -93,9 +95,9 @@ class AuthServiceTest {
     void registerDuplicateAccountFails() {
         when(userMapper.selectCount(any())).thenReturn(1L);
         RegisterRequest req = new RegisterRequest();
-        req.setAccount("kuro");
-        req.setPassword("valo1234");
-        req.setNickname("Kuro");
+        req.setAccount(ACCOUNT);
+        req.setPassword(PASSWORD);
+        req.setNickname("测试玩家");
 
         BizException e = assertThrows(BizException.class, () -> authService.register(req));
         assertEquals(10001, e.getCode());
@@ -111,7 +113,7 @@ class AuthServiceTest {
 
         RegisterRequest req = new RegisterRequest();
         req.setAccount("newbie");
-        req.setPassword("valo1234");
+        req.setPassword(PASSWORD);
         req.setNickname("新同学");
 
         LoginResponse res = authService.register(req);
@@ -122,10 +124,10 @@ class AuthServiceTest {
     }
 
     private LoginResponse loginOnce() {
-        when(userMapper.selectOne(any())).thenReturn(user("kuro", "valo1234", 1));
+        when(userMapper.selectOne(any())).thenReturn(user(ACCOUNT, PASSWORD, 1));
         LoginRequest req = new LoginRequest();
-        req.setAccount("kuro");
-        req.setPassword("valo1234");
+        req.setAccount(ACCOUNT);
+        req.setPassword(PASSWORD);
         return authService.login(req);
     }
 
@@ -139,7 +141,7 @@ class AuthServiceTest {
 
     @Test
     void refreshWithRefreshTokenSucceeds() {
-        when(userMapper.selectById(1L)).thenReturn(user("kuro", "valo1234", 1));
+        when(userMapper.selectById(1L)).thenReturn(user(ACCOUNT, PASSWORD, 1));
         LoginResponse first = loginOnce();
 
         LoginResponse refreshed = authService.refresh(first.getRefreshToken());

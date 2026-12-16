@@ -13,6 +13,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.util.UriUtils;
+
+import java.nio.charset.StandardCharsets;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -62,7 +65,7 @@ public class AdminRecheckController {
         log.setAgentIds(String.valueOf(body.getOrDefault("agentIds", "")));
         log.setValidCount(((Number) data.getOrDefault("valid", 0)).intValue());
         log.setInvalidCount(((Number) data.getOrDefault("invalid", 0)).intValue());
-        log.setOperator(nickname == null ? "admin" : nickname);
+        log.setOperator(nickname == null ? "admin" : UriUtils.decode(nickname, StandardCharsets.UTF_8));
         log.setCreateTime(LocalDateTime.now());
         recheckLogMapper.insert(log);
         data.put("logId", log.getId());

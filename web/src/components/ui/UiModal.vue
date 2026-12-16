@@ -5,6 +5,7 @@ const panel = ref(null)
 let previousFocus
 const props = defineProps({
   modelValue: Boolean,
+  detail: Boolean,
   title: { type: String, default: '' },
   width: { type: String, default: '520px' }
 })
@@ -14,7 +15,9 @@ function close() {
   emit('update:modelValue', false)
 }
 function onKey(e) {
-  if (e.key === 'Escape') close()
+  // The full-screen screenshot dialog owns Escape and Tab while it is open.
+  if (panel.value?.querySelector('dialog[open]')) return
+  if (e.key === 'Escape' && !e.defaultPrevented) close()
   if (e.key !== 'Tab' || !panel.value) return
   const controls = [
     ...panel.value.querySelectorAll(
@@ -51,9 +54,9 @@ onBeforeUnmount(() => {
 <template>
   <teleport to="body">
     <transition name="modal">
-      <div v-if="modelValue" class="mask" @click.self="close">
+      <div v-if="modelValue" class="mask" :class="{ 'detail-mask': detail }" @click.self="close">
         <div
-          class="modal panel corner"
+          class="modal panel" :class="{ corner: !detail }"
           :style="{ '--w': width }"
           ref="panel"
           :aria-label="title"
@@ -154,5 +157,45 @@ onBeforeUnmount(() => {
 }
 .modal__body {
   overscroll-behavior: contain;
+}
+.detail-mask {
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(10px, 3vw, 32px);
+}
+.detail-mask .modal {
+  max-height: min(92dvh, calc(100dvh - 24px));
+  background: var(--panel);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  min-width: 0;
+}
+.detail-mask .modal__head, .detail-mask .modal__foot {
+  padding: 12px clamp(12px, 2vw, 24px);
+}
+.detail-mask .modal__title {
+  font: 600 16px var(--sans);
+  letter-spacing: normal;
+}
+.detail-mask .modal__x {
+  width: 34px;
+  height: 34px;
+  font-size: 16px;
+}
+.detail-mask .modal__body {
+  padding: clamp(14px, 2vw, 24px);
+  overflow-x: hidden;
+}
+.detail-mask .modal__foot {
+  flex-wrap: wrap;
+  background: var(--panel-2);
+}
+.detail-mask.modal-enter-active .modal {
+  transition: transform .26s var(--ease);
+}
+.detail-mask.modal-enter-from .modal, .detail-mask.modal-leave-to .modal {
+  transform: translateY(8px);
+}
+@media (max-width: 400px) {
+  .detail-mask .modal__foot :deep(.btn) { padding: 0 10px; }
 }
 </style>

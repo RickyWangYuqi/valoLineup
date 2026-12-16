@@ -17,21 +17,76 @@ const index = ref(
     props.images.findIndex((image) => image.objectKey === props.initialFrame)
   )
 )
-const direction = ref(1)
 const current = computed(() => props.images[index.value])
 const viewer = ref(null)
 const dialog = ref(null)
 const zoomed = ref(false)
 const broken = ref({})
 const strip = ref(null)
-let touch
-function jump(i, dir = Math.sign(i - index.value)) {
-  direction.value = dir
-  index.value = (i + props.images.length) % props.images.length
-  emit('frame-change', current.value.objectKey)
+const belt = ref(null)
+const neighbor = ref(-1)
+const side = ref(1)
+const requested = ref(index.value)
+const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+let drag, slide, suppressClick = false, disposed = false
+let running = false
+const wrap = (i) => (i + props.images.length) % props.images.length
+
+// Keep the current image visible until the incoming file is ready. Rapid input
+// updates one destination instead of queuing a separate animation per click.
+async function settle(progress = 0, velocity = 0) {
+  if (running || disposed) return
+  running = true
+  const target = requested.value
+  const advance = target !== index.value
+  if (advance) neighbor.value = target
+  const dir = side.value
+  await nextTick()
+  const photo = belt.value?.querySelector('.incoming img')
+  if (advance && photo && !photo.complete) {
+    try { await photo.decode() } catch { /* the image error handler offers retry */ }
+  }
+  if (disposed) return
+  const from = -dir * progress * 100
+  const to = advance ? -dir * 100 : 0
+  const speed = Math.min(Math.abs(velocity), 1.5)
+  if (!reduced.matches && belt.value.animate && from !== to) {
+    const duration = advance ? Math.max(140, (370 - speed * 85) * (1 - progress * .7)) : 210
+    slide = belt.value.animate(
+      [from, to].map(x => ({ transform: 'translate3d(' + x + '%,0,0)' })),
+      { duration, easing: progress ? 'cubic-bezier(.16,.84,.25,1)' : 'cubic-bezier(.24,.74,.2,1)', fill: 'both' }
+    )
+    await slide.finished.catch(() => {})
+    if (disposed) return
+  }
+  if (advance) {
+    index.value = target
+    emit('frame-change', current.value.objectKey)
+  }
+  neighbor.value = -1
+  belt.value.style.transform = ''
+  slide?.cancel()
+  slide = null
+  running = false
+  if (requested.value !== index.value) {
+    side.value = queuedDirection
+    settle()
+  }
 }
-function move(d) {
-  jump(index.value + d, d)
+let queuedDirection = 1
+function jump(i, dir = Math.sign(i - requested.value)) {
+  if (props.paused || drag || requested.value === i) return
+  requested.value = i
+  queuedDirection = dir
+  if (running) {
+    if (slide) slide.playbackRate = 2.6
+    return
+  }
+  side.value = dir
+  settle()
+}
+function move(dir) {
+  jump(wrap(requested.value + dir), dir)
 }
 function onKey(e) {
   if (props.paused || e.altKey || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return
@@ -41,25 +96,45 @@ function onKey(e) {
   }
 }
 function start(e) {
-  touch = e.touches.length === 1 ? e.touches[0] : null
+  suppressClick = false
+  if (!e.isPrimary || e.button !== 0 || props.paused || props.images.length < 2 || running) return
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, last: e.clientX, time: e.timeStamp,
+    width: e.currentTarget.clientWidth, speed: 0, progress: 0, locked: false }
+  e.currentTarget.setPointerCapture(e.pointerId)
 }
-// Chrome can suppress the first click immediately after a swipe.
-function tapZoom(e) {
-  if (!touch || e.touches.length) return
-  const pt = e.changedTouches[0]
-  const distance = Math.hypot(pt.clientX - touch.clientX, pt.clientY - touch.clientY)
-  touch = null
-  if (distance < 10 && e.cancelable) {
-    e.preventDefault()
-    zoom()
+function follow(e) {
+  if (!drag || drag.id !== e.pointerId) return
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y
+  if (!drag.locked) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 7) return
+    suppressClick = true
+    if (Math.abs(dx) <= Math.abs(dy)) { drag = null; return }
+    drag.locked = true
   }
+  const dt = Math.max(1, e.timeStamp - drag.time)
+  drag.speed = (e.clientX - drag.last) / dt
+  drag.last = e.clientX
+  drag.time = e.timeStamp
+  drag.progress = Math.min(1, Math.abs(dx) / drag.width)
+  side.value = dx < 0 ? 1 : -1
+  neighbor.value = wrap(index.value + side.value)
+  if (!reduced.matches) belt.value.style.transform = 'translate3d(' + (-side.value * drag.progress * 100) + '%,0,0)'
 }
-function end(e) {
-  if (!touch) return
-  const dx = e.changedTouches[0].clientX - touch.clientX
-  const dy = e.changedTouches[0].clientY - touch.clientY
-  touch = null
-  if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) move(dx < 0 ? 1 : -1)
+function finish(e, cancel = false) {
+  if (!drag || e.pointerId !== drag.id) return
+  const { locked, progress, width, speed, time } = drag
+  drag = null
+  if (!locked) return
+  const velocity = e.timeStamp - time < 90 ? -speed * side.value : 0
+  if (!cancel && (progress * width > Math.min(100, width * .2) || (progress * width > 16 && velocity > .45))) {
+    requested.value = neighbor.value
+  }
+  settle(progress, velocity)
+}
+function tap(e) {
+  if (suppressClick && e.detail) { suppressClick = false; return }
+  if (zoomed.value || props.images.length === 1) zoom()
+  else move(1)
 }
 async function zoom() {
   if (zoomed.value) {
@@ -74,6 +149,7 @@ async function zoom() {
 }
 function close() {
   zoomed.value = false
+  alignThumb()
   nextTick(() => viewer.value?.querySelector('.expand').focus({ preventScroll: true }))
 }
 function alignThumb() {
@@ -82,7 +158,7 @@ function alignThumb() {
   const thumb = row.children[index.value]
   const offset = thumb.getBoundingClientRect().left - row.getBoundingClientRect().left
   if (offset < 0 || offset + thumb.offsetWidth > row.clientWidth)
-    row.scrollLeft += offset - (row.clientWidth - thumb.offsetWidth) / 2
+    row.scrollBy({ left: offset - (row.clientWidth - thumb.offsetWidth) / 2, behavior: reduced.matches ? 'instant' : 'smooth' })
 }
 watch(index, alignThumb, { flush: 'post' })
 onMounted(() => {
@@ -90,39 +166,33 @@ onMounted(() => {
   if (index.value) alignThumb()
   enterShot(viewer.value, props.origin)
 })
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+onBeforeUnmount(() => {
+  disposed = true
+  slide?.cancel()
+  window.removeEventListener('keydown', onKey)
+})
 </script>
 <template>
   <div class="gallery">
     <dialog ref="dialog" aria-label="查看大图" @close="close"></dialog>
     <Teleport :to="dialog || 'body'" :disabled="!zoomed">
-      <div
-        ref="viewer"
-        class="gallery__main"
-        :style="{ '--dir': direction }"
-        @touchstart.passive="start"
-        @touchend.passive="end"
-        @touchcancel="touch = null"
-      >
-        <Transition name="swap">
-          <button
-            class="frame"
-            :key="current.url"
-            :aria-label="zoomed ? '退出大图' : images.length > 1 ? '查看下一张' : '放大截图'"
-            @click="zoomed || images.length === 1 ? zoom() : move(1)"
-          >
-            <img
-              v-if="!broken[current.url]"
-              v-soft-load
-              :src="current.url"
-              :alt="title + ' 第 ' + (index + 1) + ' 张'"
-              @error="broken[current.url] = true"
-            />
-            <span v-else>截图加载失败</span>
-          </button>
-        </Transition>
+      <div ref="viewer" class="gallery__main">
+        <button class="frame"
+          :aria-label="zoomed ? '退出大图' : images.length > 1 ? '查看下一张' : '放大截图'"
+          @click="tap" @pointerdown="start" @pointermove="follow" @pointerup="finish"
+          @pointercancel="finish($event, true)" @lostpointercapture="finish($event, true)">
+          <span ref="belt" class="belt">
+            <span v-for="i in neighbor < 0 ? [index] : [index, neighbor]" :key="i"
+              class="slide" :class="{incoming: i !== index}" :aria-hidden="i !== index"
+              :style="{ '--side': side }">
+              <img v-if="!broken[images[i].url]" :src="images[i].url" draggable="false"
+                :alt="title + ' 第 ' + (i + 1) + ' 张'" @error="broken[images[i].url] = true" />
+              <span v-else>截图加载失败</span>
+            </span>
+          </span>
+        </button>
         <button v-if="broken[current.url]" class="retry" @click="broken[current.url] = false">重试</button>
-        <button class="expand" @touchend.stop="tapZoom" :aria-label="zoomed ? '关闭大图' : '放大'" @click="zoom">
+        <button class="expand" :aria-label="zoomed ? '关闭大图' : '放大'" @click="zoom">
           <UiIcon :name="zoomed ? 'close' : 'expand'" />
         </button>
         <template v-if="images.length > 1">
@@ -170,8 +240,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   outline-offset: -3px;
 }
 .frame:active {
+  cursor: grabbing;
   transform: none;
 }
+.belt, .slide {
+  position:absolute;
+  inset:0;
+  display:grid;
+  place-items:center;
+  pointer-events:none;
+  user-select:none;
+}
+.slide { grid-template: minmax(0,1fr) / minmax(0,1fr); background:var(--bg-2) }
+.slide.incoming { transform:translateX(calc(var(--side) * 100%)) }
 .frame img {
   width: 100%;
   height: 100%;
@@ -196,7 +277,7 @@ output,
 .gallery__nav:hover,
 .expand:hover {
   background: var(--panel);
-  color: var(--att);
+  color: var(--accent-hi);
 }
 .gallery__nav {
   top: calc(50% - 22px);
@@ -268,23 +349,8 @@ dialog .frame {
   overflow: clip;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .swap-leave-active {
-    pointer-events: none;
-  }
-  .swap-enter-active,
-  .swap-leave-active {
-    transition:
-      opacity 0.18s,
-      transform 0.26s var(--ease);
-  }
-  .swap-enter-from {
-    opacity: 0;
-    transform: translateX(calc(5% * var(--dir))) scale(0.98);
-  }
-  .swap-leave-to {
-    opacity: 0;
-    transform: translateX(calc(-4% * var(--dir)));
-  }
+  .gallery__nav, .expand { transition: transform .22s var(--ease), color .2s, background .2s }
+  .gallery__nav:active, .expand:active { transform: scale(.91) }
   .gallery__thumb {
     transition:
       opacity 0.18s,

@@ -29,7 +29,7 @@ const tabs = [
       :key="t.to"
       :to="t.to"
       class="tabs__item"
-      :class="{ 'is-on': t.match(route.path) }"
+      :class="{ 'is-on': t.match(route.name === 'login' ? String(route.query.redirect || '/login') : route.path) }"
     >
       <svg viewBox="0 0 20 20" aria-hidden="true">
         <path :d="t.path" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" />

@@ -1,8 +1,24 @@
 <script setup>
 import { onMounted, ref } from 'vue'
-import { mySubmissions } from '@/api/live'
+import { mySubmissions, getSubmission } from '@/api/live'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiEmpty from '@/components/ui/UiEmpty.vue'
+import SubmissionDetail from '@/components/SubmissionDetail.vue'
+import { toastError } from '@/composables/toast'
+
+const active = ref(null)
+const opening = ref(null)
+async function open(row) {
+  opening.value = row.id
+  try {
+    const result = await getSubmission(row.id)
+    if (opening.value === row.id) active.value = result
+  } catch (error) {
+    toastError(error.message)
+  } finally {
+    if (opening.value === row.id) opening.value = null
+  }
+}
 
 const rows = ref([])
 const loading = ref(true)
@@ -50,13 +66,17 @@ onMounted(async () => {
           <p class="row__m">{{ s.mapName }} · {{ s.agentName }} · {{ s.createdAt }}</p>
           <p v-if="s.reason" class="row__r"><span class="label">驳回原因</span>{{ s.reason }}</p>
         </div>
-        <UiButton v-if="s.status === 'rejected'" size="sm" @click="$router.push('/submit')">按原因重投</UiButton>
+        <div class="actions">
+          <UiButton size="sm" :loading="opening === s.id" @click="open(s)">查看详情</UiButton>
+          <UiButton v-if="s.status === 'rejected'" size="sm" to="/submit">按原因重投</UiButton>
+        </div>
       </article>
     </div>
 
     <UiEmpty v-else code="NO SUBMISSION" title="暂无投稿" hint="填写点位信息，上传 1–10 张截图后提交审核。">
       <UiButton variant="primary" to="/submit">去投稿</UiButton>
     </UiEmpty>
+    <SubmissionDetail :item="active" @close="active = null" />
   </div>
 </template>
 
@@ -114,6 +134,8 @@ onMounted(async () => {
   padding: 14px 16px;
   background: var(--panel);
 }
+.row__l { min-width:0; overflow-wrap:anywhere; }
+.actions { display:flex; flex-wrap:wrap; gap:10px; flex:none; }
 .row__tags {
   display: flex;
   align-items: center;

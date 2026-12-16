@@ -235,13 +235,13 @@ onMounted(() => {
 
 <template>
   <div class="page detail">
-    <img
+    <div
       v-if="loading && origin"
       class="pending-cover"
-      :src="origin.src"
-      alt=""
       :style="{ left: origin.rect.x + 'px', top: origin.rect.y + 'px', width: origin.rect.width + 'px' }"
-    />
+    >
+      <img :src="origin.src" alt="" :style="{ scale: origin.zoom }" />
+    </div>
     <div v-else class="crumb">
       <button class="back" @click="backToSource"><UiIcon name="prev" />返回{{ backLabel || '点位库' }}</button>
       <router-link to="/">首页</router-link><span>/</span>
@@ -460,9 +460,14 @@ onMounted(() => {
 .pending-cover {
   position: fixed;
   aspect-ratio: 16/9;
-  object-fit: cover;
+  overflow: hidden;
   border-radius: 4px;
   pointer-events: none;
+}
+.pending-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .crumb {

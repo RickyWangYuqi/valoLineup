@@ -48,7 +48,7 @@ const nav = [
   { to: '/mall', label: '积分商城', match: (p) => p.startsWith('/mall') || p.startsWith('/points') }
 ]
 
-const active = computed(() => route.path)
+const active = computed(() => route.name === 'login' ? String(route.query.redirect || '/login') : route.path)
 function isOn(item) {
   return item.match(active.value)
 }
@@ -144,6 +144,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
           :aria-expanded="menu"
           :class="{ 'is-open': menu }"
           :title="user.nickname"
+          :aria-label="'账号信息 · ' + user.nickname"
           @click="menu = !menu"
         >
           {{ avatarText }}
@@ -151,10 +152,14 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
         <router-link v-else to="/login" class="login-btn mono">登录</router-link>
 
         <transition name="menu">
-          <div v-if="menu" class="menu panel corner">
+          <div v-if="menu" class="menu panel">
             <div class="menu__head">
               <p class="menu__name">{{ user.nickname }}</p>
-              <p class="menu__role mono">{{ user.isAdmin ? '运营账号' : '创作者' }}</p>
+              <p class="menu__role">{{ user.isAdmin ? '运营账号' : '创作者' }}</p>
+              <dl class="identity">
+                <dt>账号</dt><dd>{{ user.profile?.username || '暂未获取' }}</dd>
+                <dt>用户编号</dt><dd>{{ user.profile?.id ?? '暂未获取' }}</dd>
+              </dl>
             </div>
             <button class="menu__item" @click="go('/collections')">我的点位夹</button>
             <button class="menu__item" @click="go('/submissions')">我的投稿</button>
@@ -482,27 +487,29 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: 186px;
+  width: min(300px, calc(100vw - 32px));
+  max-height: calc(100dvh - var(--rail) - 24px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
   padding: 6px;
   background: var(--panel-2);
   box-shadow: var(--shadow-2);
   z-index: 60;
+}
+.menu::-webkit-scrollbar {
+  display: none;
 }
 .menu__head {
   padding: 8px 8px 10px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 6px;
 }
-.menu__name {
-  font-size: 14px;
-  color: var(--hi);
-}
-.menu__role {
-  margin-top: 3px;
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  color: var(--faint);
-}
+.menu__name { font-size:16px; color:var(--hi); overflow-wrap:anywhere }
+.menu__role { font-size:13px; color:var(--dim); margin-top:2px }
+.identity { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 14px; margin-top:14px; font-size:13px; color:var(--dim) }
+.identity dd { margin:0; color:var(--hi); font:14px/1.5 var(--mono); user-select:text; overflow-wrap:anywhere; text-align:right }
 .menu__item {
   display: block;
   width: 100%;

@@ -156,7 +156,7 @@ public class LineupService {
     }
 
     public PageResult<LineupListVO> query(Long mapId, Integer side, Long agentId, Long abilityId,
-                                          String keyword, String sort, int page, int size) {
+                                          String keyword, String sort, int page, int size, boolean recordSearch) {
         ensureDict();
         int safeSize = Math.min(Math.max(size, 1), 50);
         int safePage = Math.max(page, 1);
@@ -164,7 +164,7 @@ public class LineupService {
         List<Long> matchedIds = new java.util.ArrayList<>();
         if (keyword != null && !keyword.isBlank()) {
             String kw = keyword.trim();
-            recordKeyword(kw);
+            if (recordSearch) recordKeyword(kw);
             refreshPinyinIndex();
             String lower = kw.toLowerCase();
 

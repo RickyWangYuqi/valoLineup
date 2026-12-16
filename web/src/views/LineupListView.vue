@@ -6,11 +6,13 @@ import FilterRail from '@/components/FilterRail.vue'
 import LineupCard from '@/components/LineupCard.vue'
 import UiEmpty from '@/components/ui/UiEmpty.vue'
 import UiButton from '@/components/ui/UiButton.vue'
+import UiIcon from '@/components/UiIcon.vue'
 
 import { loadMessage } from '@/composables/useCatalog'
 
 const route = useRoute()
 const router = useRouter()
+const fromMap = ref(false)
 
 const maps = ref([])
 const agents = ref([])
@@ -268,6 +270,8 @@ async function fetchList(reset = true) {
 }
 
 function sync(query) {
+  // Read the current entry again when a search or a history traversal reuses this view.
+  fromMap.value = Boolean(history.state?.fromHomeMap && history.state.back === '/')
   mapId.value = String(query.mapId || '')
   side.value = String(query.side || '')
   agentId.value = String(query.agentId || '')
@@ -318,10 +322,13 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div class="page list-page">
-    <router-link class="crumb" to="/">选择地图</router-link>
+    <button v-if="fromMap" class="crumb back" type="button" @click="router.back()">
+      <UiIcon name="prev" />返回选地图
+    </button>
+    <router-link v-else class="crumb" to="/">选择地图</router-link>
     <header class="head">
       <h1 class="head__title">
-        {{ !revision || error ? activeMap?.nameCn || '全部点位' : resultMap }}
+        <span class="list-map-name">{{ !revision || error ? activeMap?.nameCn || '全部点位' : resultMap }}</span>
         <small aria-live="polite">{{ error ? '' : !revision ? '加载中…' : total + ' 条' }}</small>
       </h1>
       <div class="sort" :class="{ recent: sort === 'recent' }">
@@ -406,6 +413,9 @@ small,
   justify-content: space-between;
   margin: 12px 0 16px;
 }
+.list-map-name {
+  display: inline-block;
+}
 small {
   margin-left: 10px;
 }
@@ -471,6 +481,21 @@ small {
 .active__clear:hover,
 .crumb:hover {
   color: var(--att);
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--sub);
+  transition: color 160ms var(--ease);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .back .icon {
+    transition: transform 200ms var(--ease);
+  }
+  .back:hover .icon {
+    transform: translateX(-3px);
+  }
 }
 .active__chip {
   background: var(--panel-hover);

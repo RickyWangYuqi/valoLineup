@@ -14,11 +14,14 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BizException.class)
     public ApiResponse<Void> onBiz(BizException e) {
+        // 不记录异常文本或请求参数，避免将登录信息和投稿内容写入日志。
+        log.warn("business_rejected code={}", e.getCode());
         return ApiResponse.fail(e.getCode(), e.getMessage());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ApiResponse<Void> onValid(MethodArgumentNotValidException e) {
+        log.warn("validation_rejected fields={}", e.getFieldErrorCount());
         String msg = e.getBindingResult().getFieldError() == null
                 ? ErrorCode.PARAM_INVALID.getMessage()
                 : e.getBindingResult().getFieldError().getDefaultMessage();

@@ -9,6 +9,11 @@ import UiButton from '@/components/ui/UiButton.vue'
 
 const scenes = import.meta.glob('../assets/scenes/*.webp', { eager: true, import: 'default' })
 const scene = (map) => scenes['../assets/scenes/' + map.nameCn + '.webp']
+// Match Salt's lighter floors (#b5b4b5) and sites (#d6d5b2) to the other
+// maps after compositing. The 119 plateau accounts for rounding in the filter chain.
+const saltTones = [0, 0, 0, 0, 6, 23, 40, 57, 74, 91, 119, 119, 146, 159, 194, 255]
+  .map((value) => value / 255)
+  .join(' ')
 const maps = ref([])
 const active = ref(0)
 const direction = ref(1)
@@ -62,7 +67,12 @@ function tilt(e) {
 function settle(e) {
   for (const k of ['--yaw', '--pitch', '--pan']) e.currentTarget.style.removeProperty(k)
 }
-const link = (m, side) => ({ path: '/lineups', query: { mapId: m.id, side } })
+// Only a map drill-down has a parent. Top navigation and shared URLs stay independent.
+const link = (m, side) => ({
+  path: '/lineups',
+  query: { mapId: m.id, side },
+  state: { fromHomeMap: m.id }
+})
 async function load() {
   error.value = ''
   try {
@@ -112,6 +122,17 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <main class="page home">
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <filter id="salt-tones" color-interpolation-filters="sRGB">
+          <feComponentTransfer>
+            <feFuncR type="table" :tableValues="saltTones" />
+            <feFuncG type="table" :tableValues="saltTones" />
+            <feFuncB type="table" :tableValues="saltTones" />
+          </feComponentTransfer>
+        </filter>
+      </defs>
+    </svg>
     <div class="topline">
       <h1>选择地图</h1>
       <router-link to="/lineups"
@@ -130,8 +151,8 @@ onBeforeUnmount(() => {
           :key="m.id"
           class="map"
           v-bind="compact ? { to: link(m) } : { type: 'button', 'aria-pressed': active === i }"
-          @click="!compact && choose(i)"
-          :class="{ current: active === i }"
+          @click.capture="choose(i)"
+          :class="{ current: active === i, salt: m.key === 'salt' }"
         >
           <img v-if="scene(m)" class="tile-scene" :src="scene(m)" alt="" />
           <img v-if="m.image && !missing[m.id]" :src="m.image" alt="" @error="missing[m.id] = true" />
@@ -158,7 +179,12 @@ onBeforeUnmount(() => {
         />
         <div class="plot" aria-hidden="true">
           <div class="mesh"></div>
-          <div v-if="area.image && !missing[area.id]" class="terrain" :key="area.id">
+          <div
+            v-if="area.image && !missing[area.id]"
+            :key="area.id"
+            class="terrain"
+            :class="{ salt: area.key === 'salt' }"
+          >
             <img
               v-for="i in 3"
               v-soft-load
@@ -277,6 +303,12 @@ h2 {
   object-fit: contain;
   opacity: 0.83;
 }
+.salt {
+  --map-tones: url(#salt-tones);
+}
+.index .salt img:not(.tile-scene) {
+  filter: var(--map-tones);
+}
 .index strong {
   font-weight: 550;
 }
@@ -288,8 +320,8 @@ h2 {
 .index .current {
   color: var(--att);
 }
-.index .current img {
-  filter: sepia(1) saturate(4);
+.index .map.current img {
+  filter: var(--map-tones,) sepia(1) saturate(4);
   opacity: 1;
 }
 .index .current span {
@@ -349,15 +381,15 @@ h2 {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  filter: brightness(0.32);
+  filter: var(--map-tones,) brightness(0.32);
   transform: translateY(15px);
 }
 .terrain img + img {
-  filter: sepia(1) saturate(7) hue-rotate(-28deg) brightness(0.93);
+  filter: var(--map-tones,) sepia(1) saturate(7) hue-rotate(-28deg) brightness(0.93);
   transform: translateY(8px);
 }
 .terrain img:last-child {
-  filter: brightness(0.83) contrast(1.3) saturate(0.6);
+  filter: var(--map-tones,) brightness(0.83) contrast(1.3) saturate(0.6);
   transform: none;
 }
 .caption {
@@ -366,6 +398,7 @@ h2 {
   bottom: 10%;
 }
 .caption h2 {
+  width: fit-content;
   font-size: clamp(42px, 5vw, 76px);
   line-height: 1.24;
   letter-spacing: -0.035em;
@@ -658,7 +691,7 @@ footer {
     z-index: -3;
   }
   .index .map img:not(.tile-scene) {
-    filter: drop-shadow(0 3px 3px var(--shadow));
+    filter: var(--map-tones,) drop-shadow(0 3px 3px var(--shadow));
     opacity: 1;
   }
 }

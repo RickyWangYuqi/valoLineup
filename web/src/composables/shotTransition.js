@@ -1,3 +1,5 @@
+import { mapMotion } from './mapTransition'
+
 // Only a direct activation can carry a cover across the route change.
 let origin
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -9,7 +11,16 @@ export function rememberShot(event, id) {
   if (!image?.naturalWidth || !image.animate) return
   // The card clips its hover zoom. Measure the visible frame, not the enlarged image.
   const rect = image.parentElement.getBoundingClientRect()
-  if (rect.width) origin = { id: String(id), rect, src: image.currentSrc, time: performance.now() }
+  if (rect.width) {
+    origin = {
+      id: String(id),
+      rect,
+      src: image.currentSrc,
+      zoom: image.getBoundingClientRect().width / rect.width,
+      aspect: image.naturalWidth / image.naturalHeight,
+      time: performance.now()
+    }
+  }
 }
 
 function hasShot(route) {
@@ -39,16 +50,28 @@ const easing = 'cubic-bezier(.2,.8,.25,1)'
 const toRect = (box, target) =>
   `translate(${target.x - box.x}px,${target.y - box.y}px) scale(${target.width / box.width})`
 
+// The gallery contains the entire screenshot. The card fills its frame by
+// cropping from the centre. Match the pixels inside the clip as well as its box.
+function coverScale(box, aspect) {
+  const ratio = (box.width / box.height) / aspect
+  return Math.max(ratio, 1 / ratio)
+}
+
 export function enterShot(viewer, start) {
   if (!start || reduced()) return
   const box = viewer.getBoundingClientRect()
   if (!box.width) return
+  const timing = { duration: 420, easing }
+  const frame = viewer.querySelector('.frame img')
+  if (frame && frame.src === start.src) {
+    frame.animate([{ scale: coverScale(box, start.aspect) * start.zoom }, { scale: 1 }], timing)
+  }
   viewer.animate(
     [
       { transformOrigin: 'top left', transform: toRect(box, start.rect) },
       { transformOrigin: 'top left', transform: 'none' }
     ],
-    { duration: 420, easing }
+    timing
   )
 
   detailLayers(viewer.closest('.detail'))
@@ -82,6 +105,8 @@ function detailLayers(page, leaving = false) {
 let finishReturn
 export function pageMotion(to, from) {
   finishReturn?.()
+  const map = mapMotion(to, from)
+  if (map) return map
   if (hasShot(to)) return { name: 'flight', onBeforeLeave: (page) => freezeSource(page, to) }
   // Only a history return points forward to the detail we just left.
   if (
@@ -116,7 +141,12 @@ function returnMotion(name, id) {
         clearTimeout(timeout)
         cancelAnimationFrame(frame)
         window.removeEventListener(ready, restored)
-        if (thumb) thumb.style.visibility = ''
+        if (thumb?.style.visibility === 'hidden') {
+          thumb.style.visibility = ''
+          thumb.querySelectorAll('span').forEach((badge) => {
+            badge.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 130, easing: 'ease-out' })
+          })
+        }
         destination?.classList.remove('landing')
         reveal?.cancel()
         done()
@@ -162,9 +192,16 @@ function returnMotion(name, id) {
 function landShot(viewer, image, start, end) {
   viewer.getAnimations().forEach((animation) => animation.cancel())
   const box = viewer.getBoundingClientRect()
+  const timing = { duration: 385, easing: 'cubic-bezier(.42,0,.17,1)', fill: 'both' }
+  const frame = viewer.querySelector('.frame .slide:not(.incoming) img')
+  if (frame?.naturalWidth) {
+    // Pick up an interrupted entrance at its current crop, without resetting it.
+    const scale = parseFloat(getComputedStyle(frame).scale) || 1
+    frame.animate([{ scale }, { scale: coverScale(box, frame.naturalWidth / frame.naturalHeight) }], timing)
+  }
   // A different gallery frame dissolves into the card's actual cover while shrinking.
   const src = image.currentSrc || image.src
-  if (viewer.querySelector('.frame:not(.swap-leave-active) img')?.currentSrc !== src) {
+  if (frame?.currentSrc !== src) {
     const cover = new Image()
     cover.className = 'return-cover'
     cover.alt = ''
@@ -178,6 +215,6 @@ function landShot(viewer, image, start, end) {
       { transform: toRect(box, start), borderRadius: '0px' },
       { transform: toRect(box, end), borderRadius: (4 * box.width) / end.width + 'px' }
     ],
-    { duration: 385, easing: 'cubic-bezier(.42,0,.17,1)', fill: 'both' }
+    timing
   )
 }

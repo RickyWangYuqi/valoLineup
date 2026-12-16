@@ -38,6 +38,16 @@ function clearAuth() {
 
 let refreshing = null
 
+// 只上报原因，失败时不触发登录跳转，也不影响本地校验或其他截图上传。
+export function reportUploadRejection(reason) {
+  const token = localStorage.getItem(TOKEN_KEY)
+  if (!token) return
+  fetch(buildUrl('/files/rejections', { reason }), {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` }
+  }).catch(() => {})
+}
+
 /** 单飞：并发 401 只触发一次刷新 */
 function refreshAccessToken() {
   const rt = localStorage.getItem(REFRESH_KEY)

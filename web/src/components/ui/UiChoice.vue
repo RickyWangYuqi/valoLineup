@@ -37,8 +37,10 @@ function positionMenu() {
   const top = viewport?.offsetTop || 0
   const bottom = top + (viewport?.height || innerHeight)
   const rail = parseFloat(getComputedStyle(input.value).getPropertyValue('--rail'))
-  const before = rect.top - Math.max(top, rail) - 10
-  const after = bottom - rect.bottom - (matchMedia('(max-width: 900px)').matches ? 72 : 10)
+  const body = input.value.closest('.modal__body')?.getBoundingClientRect()
+  const before = rect.top - Math.max(top, body?.top ?? rail) - 10
+  const limit = body ? Math.min(body.bottom, bottom) : bottom
+  const after = limit - rect.bottom - (!body && matchMedia('(max-width: 900px)').matches ? 72 : 10)
   above.value = after < Math.min(maxHeight.value, options.value.length * 42 + 10) && before > after
   height.value = Math.max(48, Math.min(maxHeight.value, above.value ? before : after))
 }
@@ -155,6 +157,7 @@ function navigate(event) {
       @blur="expanded = false"
       @keydown="navigate"
     >
+      <option v-if="placeholder" value="" disabled hidden>{{ placeholder }}</option>
       <option v-for="item in options" :key="item.value" :value="item.value">
         {{ item.label }}{{ item.count != null ? ' (' + item.count + ')' : '' }}
       </option>

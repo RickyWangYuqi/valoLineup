@@ -11,6 +11,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.util.UriUtils;
+
+import java.nio.charset.StandardCharsets;
 
 import java.util.Map;
 
@@ -28,7 +31,7 @@ public class SubmissionController {
     public ApiResponse<Map<String, Object>> create(@RequestHeader("X-User-Id") Long userId,
                                                    @RequestHeader(value = "X-User-Nickname", required = false) String nickname,
                                                    @RequestBody Map<String, Object> body) {
-        return ApiResponse.ok(submissionService.create(userId, nickname == null ? "匿名" : nickname, body));
+        return ApiResponse.ok(submissionService.create(userId, nickname == null ? "匿名" : UriUtils.decode(nickname, StandardCharsets.UTF_8), body));
     }
 
     @GetMapping("/mine")

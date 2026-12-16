@@ -1,39 +1,40 @@
-﻿[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$root = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { 'D:\1.学习\1.专业课\3-1. 微服务与分布式架构\valolineup' }
+﻿[CmdletBinding(PositionalBinding=$false)]
+param([switch]$SkyWalking)
+. "$PSScriptRoot\lib\Runtime.ps1"
 
-function Test-Port([int]$port) {
-  try {
-    $c = New-Object System.Net.Sockets.TcpClient
-    $i = $c.BeginConnect('127.0.0.1', $port, $null, $null)
-    $ok = $i.AsyncWaitHandle.WaitOne(400)
-    if ($ok -and $c.Connected) { $c.Close(); return $true }
-    $c.Close(); return $false
-  } catch { return $false }
+$problems = @()
+foreach ($key in @($Dependencies.Keys) + @($Services.Keys) + @('web') + @($Tracing.Keys)) {
+    $port = Get-ComponentPort $key
+    $listening = Test-Port $port
+    $optional = $Tracing.Contains($key) -and !$SkyWalking
+    $state = if (!$listening) { '未监听' } elseif (Test-Component $key) { '通过' } else { '未就绪' }
+    $scope = if ($Services.Contains($key)) { 'Actuator' }
+             elseif ($key -in 'oap','web','nacos') { 'HTTP' }
+             else { 'TCP' }
+    if ($SkyWalking -and $Services.Contains($key) -and $state -eq '通过') {
+        $scope = '健康 + Agent'
+        if (!(Test-TraceAgent $key)) { $state = '未确认 Agent' }
+    }
+    $owner = '外部/未知'
+    try {
+        $managed = Get-ManagedProcess $key
+        if ($managed) { $owner = "登记 PID=$($managed.Id)" }
+        elseif (!$listening) { $owner = '-' }
+    } catch { $owner = '登记已失效' }
+    if ($optional) { $scope += ' 可选' }
+    elseif ($state -ne '通过') { $problems += $key }
+    Write-Host ("{0,-13} :{1,-6} {2,-12} {3,-7} {4}" -f $key,$port,$scope,$state,$owner)
 }
-
-Write-Host '=== 基础设施 ==='
-foreach ($x in @(@{n='MySQL';p=3306}, @{n='Redis';p=6379}, @{n='Nacos';p=8848})) {
-  $mark = if (Test-Port $x.p) { 'UP  ' } else { 'DOWN' }
-  Write-Host ("  {0} {1,-8} :{2}" -f $mark, $x.n, $x.p)
+foreach ($p in $SeataConsole,$CollectorPort) {
+    $label = if ($p -eq $SeataConsole) { 'Seata 控制台' } else { 'SkyWalking 接收' }
+    if (Test-Port $p) { Write-Host "[TCP] $label :$p 已监听" }
+    else { Write-Host "[TCP] $label :$p 未监听" }
 }
-
-Write-Host ''
-Write-Host '=== 业务服务 ==='
-foreach ($x in @(
-  @{n='gateway';p=8080}, @{n='auth';p=8081}, @{n='user';p=8082}, @{n='catalog';p=8083},
-  @{n='lineup';p=8084}, @{n='interaction';p=8085}, @{n='content';p=8086},
-  @{n='mall';p=8087}, @{n='admin';p=8088})) {
-  $mark = if (Test-Port $x.p) { 'UP  ' } else { 'DOWN' }
-  Write-Host ("  {0} {1,-12} :{2}" -f $mark, $x.n, $x.p)
-}
-
-Write-Host ''
-Write-Host '=== 网关连通性 ==='
-try {
-  $r = Invoke-WebRequest -Uri 'http://127.0.0.1:8080/api/v1/catalog/maps' -UseBasicParsing -TimeoutSec 5
-  $json = $r.Content | ConvertFrom-Json
-  Write-Host ("  code={0} maps={1}" -f $json.code, @($json.data).Count)
-} catch {
-  Write-Host "  网关不可用: $($_.Exception.Message)"
-}
-
+$maps = Invoke-Api '/catalog/maps' -TimeoutSec 6
+$list = Invoke-Api '/lineups?size=1' -TimeoutSec 6
+if ($maps.Ok -and $maps.Data.Count) { Write-Host "[OK] 地图 $($maps.Data.Count) 张" }
+else { $problems += '网关地图接口' }
+if ($list.Ok -and $null -ne $list.Data.total) { Write-Host "[OK] 上架点位 $($list.Data.total) 条" }
+else { $problems += '网关点位接口' }
+if ($problems.Count) { throw "检查未通过：$($problems -join ', ')。请查看 $LogDir" }
+Write-Host "[OK] 必需检查已通过。TCP 只表示端口可达，业务验证请用冒烟自检。"

@@ -1,4 +1,4 @@
-﻿<script setup>
+<script setup>
 import { onBeforeUnmount, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { pageMotion } from '@/composables/shotTransition'
@@ -18,7 +18,7 @@ onBeforeUnmount(removeHook)
     <AppTopBar />
     <router-view v-slot="{ Component }">
       <transition v-bind="motion">
-        <component :is="Component" :key="$route.name === 'lineup' ? $route.fullPath : $route.name" />
+        <component :is="Component" :key="$route.meta.admin ? 'admin' : $route.name === 'lineup' ? $route.fullPath : $route.name" />
       </transition>
     </router-view>
     <MobileTabs />
@@ -45,15 +45,31 @@ onBeforeUnmount(removeHook)
   opacity: 0;
 }
 
+.page.map-departure,
 .page.returning-detail {
   position: fixed;
   inset-inline: 0;
   z-index: 3;
   pointer-events: none;
 }
+.page.map-arrival,
 .page.landing {
   opacity: 0;
   pointer-events: none;
+}
+.page.map-surface {
+  z-index: 4;
+  background: var(--bg);
+}
+.moving-map-name {
+  position: fixed;
+  z-index: 5;
+  pointer-events: none;
+  white-space: nowrap;
+  line-height: 1;
+  left: 0;
+  top: 0;
+  transform-origin: left top;
 }
 .return-cover {
   position: absolute;

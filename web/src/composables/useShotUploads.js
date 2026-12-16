@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { storageUrl, uploadImage } from '@/api/live'
+import { reportUploadRejection } from '@/api/client'
 
 export const MAX_IMAGES = 10
 
@@ -45,20 +46,25 @@ export function useShotUploads() {
     if (uploading.value) return
     const start = images.value.length
     const errors = []
+    const reasons = new Set()
     for (const file of files) {
       if (images.value.length >= MAX_IMAGES) {
+        reasons.add('count')
         errors.push('最多 10 张，多出的文件未上传。')
         break
       }
       if (!/\.(png|jpe?g|webp)$/i.test(file.name) || (file.type && !/^image\/(png|jpeg|webp)$/i.test(file.type))) {
         errors.push(file.name + ' 格式不支持')
+        reasons.add('format')
       } else if (!file.size || file.size > 5 * 1024 * 1024) {
         errors.push(file.name + (file.size ? ' 超过 5 MB' : ' 是空文件'))
+        reasons.add(file.size ? 'size' : 'empty')
       } else {
         images.value.push({ id: ++sequence, name: file.name, file, error: '', pending: false })
       }
     }
     warning.value = errors.join('，')
+    reasons.forEach(reportUploadRejection)
     return send(images.value.slice(start))
   }
 

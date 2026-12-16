@@ -6,8 +6,10 @@ import cn.valolineup.lineup.config.TunableConfig;
 import cn.valolineup.lineup.service.LineupService;
 import cn.valolineup.lineup.vo.LineupDetailVO;
 import cn.valolineup.lineup.vo.LineupListVO;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -32,8 +34,14 @@ public class LineupController {
                                                       @RequestParam(required = false) String q,
                                                       @RequestParam(required = false) String sort,
                                                       @RequestParam(defaultValue = "1") int page,
-                                                      @RequestParam(defaultValue = "10") int size) {
-        return ApiResponse.ok(lineupService.query(mapId, side, agentId, abilityId, q, sort, page, size));
+                                                      @RequestParam(defaultValue = "10") int size,
+                                                      @RequestHeader(value = "X-Record-Search", defaultValue = "true") boolean record,
+                                                      HttpServletResponse response) {
+        // 自检先用不带关键词的请求确认支持此选项，避免旧服务把测试词写进热搜。
+        if (!record) {
+            response.setHeader("X-Record-Search", "false");
+        }
+        return ApiResponse.ok(lineupService.query(mapId, side, agentId, abilityId, q, sort, page, size, record));
     }
 
     @GetMapping("/stats")

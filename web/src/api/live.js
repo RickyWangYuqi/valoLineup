@@ -7,6 +7,12 @@
  */
 import { request, upload } from './client'
 
+export const lookupMember = (body) => request('/admin/users/lookup', { method: 'POST', body })
+export const creditMember = (id, body) => request('/admin/users/' + id + '/points', { method: 'POST', body })
+export const promoteMember = (id, confirmId) => request('/admin/users/' + id + '/promote', { method: 'POST', body: { confirmId } })
+export const adminGoods = () => request('/admin/goods')
+export const restockGoods = (id, body) => request('/admin/goods/' + id + '/restock', { method: 'POST', body })
+
 const ATTACK = 1
 const DEFENSE = 2
 
@@ -174,7 +180,9 @@ export async function mySubmissions({ page = 1, size = 10 } = {}) {
   return { ...d, list: (d.list || []).map(adaptSubmission) }
 }
 
-export const getSubmission = (id) => request(`/submissions/${id}`)
+export async function getSubmission(id) {
+  return adaptSubmission(await request(`/submissions/${id}`))
+}
 
 /* ---------------- 运营：审核 ---------------- */
 export async function adminSubmissions({ status, page = 1, size = 20 } = {}) {

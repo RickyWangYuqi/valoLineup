@@ -1,28 +1,24 @@
-﻿[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$ErrorActionPreference = 'Continue'
-$scripts = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-
-Write-Host '============================================'
-Write-Host '  无畏点位库 · 一键演示'
-Write-Host '============================================'
-Write-Host ''
-Write-Host '[1/3] 启动中间件与后端服务（已启动的会跳过）...'
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scripts '启动全部.ps1')
-
-Write-Host ''
-Write-Host '[2/3] 打开前台...'
-Start-Process 'http://localhost:5173'
-Write-Host '[3/3] 演示动线：'
-Write-Host '   1. 首页：8 张地图底图、点位总数 34'
-Write-Host '   2. 点位库：左侧四层筛选、顶部热门搜索、搜索「A大」'
-Write-Host '   3. 详情：多张截图画廊、左右翻页、收藏到点位夹'
-Write-Host '   4. 投稿：选地图/英雄/技能，上传 1-10 张截图，提交'
-Write-Host '   5. 运营后台 http://localhost:5173/admin （admin / valo1234）'
-Write-Host '      - 点位管理：编辑已发布点位、上下架'
-Write-Host '      - 投稿审核：通过（上架 + 作者 +50 分）/ 驳回'
-Write-Host '      - 版本复核：圈定候选 -> 判定有效/失效 -> 提交'
-Write-Host '      - 地图底图：上传/替换地图底图'
-Write-Host ''
-Write-Host '详细步骤见 docs/演示动线.md，验收项见 docs/验收清单.md'
-Write-Host '自检命令：scripts/冒烟自检.cmd'
-Write-Host ''
+﻿[CmdletBinding(PositionalBinding=$false)]
+param([switch]$SkyWalking, [switch]$NoBrowser, [string]$Guide)
+. "$PSScriptRoot\lib\Runtime.ps1"
+& "$PSScriptRoot\启动全部.ps1" -SkyWalking:$SkyWalking
+& "$PSScriptRoot\查看状态.ps1" -SkyWalking:$SkyWalking
+$sample = Get-DemoSample
+$detail = Invoke-Api "/lineups/$($sample.Item.id)"
+if (!$detail.Ok -or !$detail.Data.images.Count -or !(Test-ImageObject $detail.Data.images[0].objectKey)) {
+    throw '未能确认样本截图，请核对点位详情、图片服务、存储基址和素材。'
+}
+Write-Host "演示就绪：$($sample.Total) 条上架点位，已验证首条详情和封面。"
+if (!$Guide) { $Guide = Join-Path (Split-Path -Parent $ProjectRoot) '3. 项目讲解、答辩\最终答辩\答辩终稿\现场答辩.md' }
+if (!$NoBrowser) {
+    Start-Process $WebUrl
+    if (!(Test-Path -LiteralPath $Guide -PathType Leaf)) {
+        Write-Warning '未找到现场导航。可用 -Guide 指定本地 Markdown 文档。'
+    } elseif ($Guide -match '\.md$') {
+        $editor = @($env:VALO_MD_EDITOR, 'D:\Software\Typora\Typora.exe', "$env:ProgramFiles\Typora\Typora.exe") |
+            Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+        if ($editor) { Start-Process -FilePath $editor -ArgumentList ('"' + (Resolve-Path -LiteralPath $Guide).Path + '"') }
+        else { Invoke-Item -LiteralPath $Guide }
+    } elseif ($Guide -match '\.html?$') { Invoke-Item -LiteralPath $Guide }
+    else { Write-Warning '导航文件请使用 Markdown 或 HTML 格式。' }
+}

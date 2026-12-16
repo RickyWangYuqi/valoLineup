@@ -3,6 +3,7 @@ package cn.valolineup.gateway.filter;
 import cn.valolineup.common.jwt.JwtUtil;
 import io.jsonwebtoken.Claims;
 import org.slf4j.MDC;
+import org.springframework.web.util.UriUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
@@ -59,7 +60,8 @@ public class JwtGlobalFilter implements GlobalFilter, Ordered {
             }
             builder.header("X-User-Id", claims.getSubject())
                     .header("X-User-Role", String.valueOf(claims.get("role")))
-                    .header("X-User-Nickname", String.valueOf(claims.get("nickname")));
+                    // HTTP headers must carry an ASCII-safe value, even for Chinese display names.
+                    .header("X-User-Nickname", UriUtils.encode(String.valueOf(claims.get("nickname")), StandardCharsets.UTF_8));
             return chain.filter(exchange.mutate().request(builder.build()).build());
         } catch (Exception e) {
             return reject(exchange, HttpStatus.UNAUTHORIZED, 20002, "登录已过期，请重新登录", trace);
